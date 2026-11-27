@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeñasVe</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SeñasVe">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#111;color:#eee}
+header{padding:14px 16px;background:#1b1b1b;border-bottom:1px solid #2a2a2a;display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:1.1em;margin:0;font-weight:600}
+h1 small{font-weight:400;color:#8a8a8a;font-size:.8em;display:block}
+#b-instalar{border:1px solid #2a7;background:#123;color:#7fe;border-radius:8px;padding:9px 12px;font:inherit;font-size:.78em;white-space:nowrap}
+#b-instalar[hidden]{display:none}
+#aviso-ios{margin:0;padding:10px 16px;background:#1a2a22;color:#9cd;font-size:.8em;border-bottom:1px solid #233}
+nav{display:flex;gap:6px;padding:8px 12px;background:#171717;position:sticky;top:0;z-index:5;border-bottom:1px solid #232323}
+nav button{flex:1;padding:11px 6px;font:inherit;font-size:.78em;border:0;border-radius:8px;background:#222;color:#bbb}
+nav button.activo{background:#2a7;color:#fff}
+main{padding:16px;max-width:780px;margin:0 auto}
+section{display:none}
+section.activo{display:block}
+label{display:block;margin:12px 0 4px;font-size:.84em;color:#aaa}
+input[type=text],input[type=file],textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #333;background:#1c1c1c;color:#eee;font:inherit}
+textarea{resize:vertical;min-height:60px}
+button.accion{padding:12px 22px;border:0;border-radius:8px;background:#2a7;color:#fff;font:inherit;font-size:.95em}
+button.sec{background:#333}
+button:disabled{opacity:.55}
+pre{white-space:pre-wrap;background:#181818;border:1px solid #262626;border-radius:8px;padding:12px;font-size:.76em;line-height:1.4;overflow:auto;max-height:62vh;margin:12px 0 0}
+p.estado{font-size:.85em;color:#8fd0e8;margin:10px 0 0;min-height:1.2em}
+p.aviso{font-size:.85em;color:#f0b44c;margin:10px 0 0;min-height:1.2em}
+p.nota{font-size:.8em;color:#8a8a8a;margin:6px 0 0}
+.caja{background:#181818;border:1px solid #262626;border-radius:10px;padding:14px;margin:0 0 14px}
+.caja h2{font-size:.95em;margin:0;font-weight:600}
+.fila{display:flex;gap:10px;flex-wrap:wrap}
+.fila>*{flex:1;min-width:170px}
+table{width:100%;border-collapse:collapse;font-size:.84em;margin-top:10px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #262626}
+th{color:#888;font-weight:500}
+.chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.78em;background:#2a2a2a;color:#bbb}
+.chip.anotada{background:#1d3a4a;color:#9cd}
+.chip.validada{background:#2a7;color:#031}
+.tabla-caja{max-height:46vh;overflow:auto;border-radius:8px}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#202020}
+#i-ref{max-width:100%;border-radius:8px;margin-top:10px;display:block}
+.leyenda{font-size:.85em;color:#999;line-height:1.5}
+.leyenda li{margin:4px 0}
+footer{padding:16px;max-width:780px;margin:0 auto;border-top:1px solid #232323}
+footer details{font-size:.82em;color:#999}
+footer summary{cursor:pointer;color:#7fe}
+footer ol{margin:10px 0 0;padding-left:20px;line-height:1.65}
+footer a{color:#7fe}
+</style>
+</head>
+<body>
+<header>
+  <h1>SeñasVe <small>lengua de señas venezolana &rarr; español escrito</small></h1>
+  <button id="b-instalar" hidden>Instalar</button>
+</header>
+<p id="aviso-ios" hidden>Para tenerla como app: toca <strong>Compartir</strong>
+  y luego <strong>Añadir a pantalla de inicio</strong>.</p>
+
+<nav>
+  <button class="activo" data-tab="lector">Lector fonológico</button>
+  <button data-tab="anotar">Anotación de señas</button>
+  <button data-tab="vivo">Traductor en vivo</button>
+</nav>
+
+<main>
+  <!-- 1. LECTOR FONOLOGICO -->
+  <section id="lector" class="activo">
+    <div class="caja">
+      <h2>Leer una seña grabada</h2>
+      <p class="nota">Sube el video de una seña y recibe su transcripción en el
+      sistema de Oviedo (segmentos M/D/T, configuración manual, ubicación,
+      movimiento).</p>
+      <label for="f-leer">Video de la seña</label>
+      <input id="f-leer" type="file" accept="video/*">
+      <label><input id="e-leer" type="checkbox"> el video está espejado
+        (cámara frontal)</label>
+      <button id="b-leer" class="accion">Leer la seña</button>
+      <p id="s-leer" class="estado"></p>
+      <pre id="p-leer" hidden></pre>
+    </div>
+  </section>
+
+  <!-- 2. ANOTACION DE SENAS -->
+  <section id="anotar">
+    <div class="caja">
+      <h2>¿La seña no está registrada?</h2>
+      <p class="nota">Escribe la palabra con la que se conoce esa seña. Queda en
+      el vocabulario como <strong>propuesta del anotador</strong> y luego se le
+      adjunta el video.</p>
+      <div class="fila">
+        <div>
+          <label for="g-palabra">Palabra (glosa)</label>
+          <input id="g-palabra" type="text" list="palabras" autocomplete="off"
+                 placeholder="AVION, HOLA, BUENOS DIAS...">
+          <datalist id="palabras"></datalist>
+        </div>
+        <div>
+          <label for="g-espanol">En español escrito</label>
+          <input id="g-espanol" type="text" placeholder="avión, hola, buenos días...">
+        </div>
+      </div>
+      <button id="b-glosa" class="accion sec">Registrar palabra nueva</button>
+      <p id="s-glosa" class="estado"></p>
+    </div>
+
+    <div id="caja-ref" class="caja" hidden>
+      <h2>Seña elegida: <span id="n-ref"></span></h2>
+      <p class="nota">Foto del diccionario: muestra un instante de la seña. El
+      motor lee el movimiento, así que lo que cuenta es el video que se grabe.</p>
+      <img id="i-ref" alt="Foto de referencia de la seña">
+    </div>
+
+    <div class="caja">
+      <h2>Anotar la seña con su video</h2>
+      <p class="nota">El anotador sordo graba o sube la seña, revisa la lectura
+      automática y la marca. Eso es lo que construye el corpus.</p>
+      <label for="f-anotar">Video de la seña</label>
+      <input id="f-anotar" type="file" accept="video/*">
+      <label><input id="e-anotar" type="checkbox"> el video está espejado</label>
+      <label for="c-anotar">¿La lectura automática describe bien la seña?</label>
+      <select id="c-anotar">
+        <option value="si">Sí, es correcta</option>
+        <option value="dudosa">Dudosa, revisar después</option>
+        <option value="no">No, la lectura está mal</option>
+      </select>
+      <label for="n-anotar">Notas del anotador</label>
+      <textarea id="n-anotar" placeholder="Variante regional, significado, aclaratorias..."></textarea>
+      <button id="b-anotar" class="accion">Guardar anotación</button>
+      <p id="s-anotar" class="estado"></p>
+      <pre id="p-anotar" hidden></pre>
+    </div>
+
+    <div class="caja">
+      <h2>Corpus <span id="n-corpus" class="chip"></span></h2>
+      <p class="nota">Palabras recopiladas. El traductor en vivo solo podrá
+      reconocer las que estén aquí. Toca una palabra para cargarla y ver su
+      foto de referencia.</p>
+      <div class="tabla-caja"><table id="t-corpus"></table></div>
+    </div>
+  </section>
+
+  <!-- 3. TRADUCTOR EN VIVO -->
+  <section id="vivo">
+    <div class="caja">
+      <h2>Traductor en vivo</h2>
+      <p class="nota">Esta pestaña es la meta del proyecto y va al final, porque
+      el vocabulario del traductor es el corpus anotado: sin señas anotadas no
+      hay nada que mostrar como subtítulo.</p>
+      <ul class="leyenda">
+        <li>Cámara del celular, en vivo, con la mano a la vista.</li>
+        <li>Dos subtítulos al mismo tiempo: la <strong>glosa</strong>
+          (la seña) y su <strong>español escrito</strong>.</li>
+        <li>El reconocimiento corre en el propio navegador (MediaPipe), para
+          que funcione en línea y sin depender de un PC encendido.</li>
+      </ul>
+      <p class="estado">Pendiente: se monta sobre el corpus de la pestaña 2.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <details>
+    <summary>El celular no da la cámara o no aparece «Instalar»</summary>
+    <ol>
+      <li>Descarga el <a href="/ca.crt">certificado de SeñasVe</a> en el celular.</li>
+      <li><strong>Android:</strong> Ajustes → Seguridad → Cifrado y credenciales →
+        Instalar certificado → Certificado de CA → elige el archivo
+        (pide el PIN o patrón de la pantalla).</li>
+      <li><strong>iPhone:</strong> Ajustes → General → VPN y gestión de
+        dispositivos → instala el perfil; luego Ajustes → General → Información →
+        Ajustes de confianza de certificados → actívalo.</li>
+      <li>Cierra el navegador, vuelve a abrir esta dirección y recarga.</li>
+    </ol>
+    <p class="nota">Es una sola vez por teléfono. Si el PC cambia de IP, basta
+      con volver a correr generar_certificado.py en el PC.</p>
+  </details>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function estado(id, texto, clase) {
+  const p = $(id);
+  p.textContent = texto;
+  p.className = clase || "estado";
+}
+
+async function pedir(url, opciones) {
+  const r = await fetch(url, opciones);
+  let datos = null;
+  try { datos = await r.json(); }
+  catch (e) { throw new Error("respuesta ilegible del PC (" + r.status + ")"); }
+  if (!r.ok || datos.error) throw new Error(datos.error || ("error " + r.status));
+  return datos;
+}
+
+function conReloj(idEstado, texto) {
+  const t0 = Date.now();
+  estado(idEstado, texto + " 0 s");
+  return setInterval(() => estado(idEstado,
+    texto + " " + Math.round((Date.now() - t0) / 1000) + " s"), 1000);
+}
+
+document.querySelectorAll("nav button").forEach(boton => {
+  boton.onclick = () => {
+    document.querySelectorAll("nav button").forEach(b =>
+      b.classList.toggle("activo", b === boton));
+    document.querySelectorAll("main section").forEach(s =>
+      s.classList.toggle("activo", s.id === boton.dataset.tab));
+    if (boton.dataset.tab === "anotar") { cargarVocabulario(); cargarCorpus(); }
+  };
+});
+
+// ---- pestana 1: lector fonologico ----
+$("b-leer").onclick = async () => {
+  const archivo = $("f-leer").files[0];
+  if (!archivo) { estado("s-leer", "Elige o graba un video primero.", "aviso"); return; }
+  $("b-leer").disabled = true;
+  const reloj = conReloj("s-leer", "Analizando...");
+  try {
+    const d = await pedir("/leer?nombre=" + encodeURIComponent(archivo.name) +
+                          "&espejado=" + ($("e-leer").checked ? 1 : 0),
+                          { method: "POST", body: archivo });
+    clearInterval(reloj);
+    $("p-leer").hidden = false;
+    $("p-leer").textContent = d.texto;
+    estado("s-leer", "Listo en " + d.segundos + " s. Estructura: " + d.estructura);
+  } catch (e) {
+    clearInterval(reloj);
+    estado("s-leer", "No se pudo leer: " + e.message, "aviso");
+  } finally {
+    $("b-leer").disabled = false;
+  }
+};
+
+// ---- pestana 2: anotacion ----
+async function cargarVocabulario() {
+  try {
+    const d = await pedir("/vocabulario?limite=500");
+    const lista = $("palabras");
+    lista.replaceChildren();
+    d.palabras.forEach(p => {
+      const o = document.createElement("option");
+      o.value = p.glosa;
+      if (p.espanol) o.label = p.espanol;
+      lista.appendChild(o);
+    });
+  } catch (e) { /* el datalist es una ayuda: si falla, se sigue escribiendo a mano */ }
+}
+
+function mostrarReferencia(s) {
+  const caja = $("caja-ref"), img = $("i-ref");
+  $("n-ref").textContent = s.glosa + (s.categoria ? " · " + s.categoria : "");
+  if (s.referencia) {
+    img.onerror = () => { img.hidden = true; };
+    img.src = "/referencia?id=" + encodeURIComponent(s.glosa);
+    img.hidden = false;
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+  }
+  caja.hidden = false;
+  caja.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function cargarCorpus() {
+  const tabla = $("t-corpus");
+  try {
+    const d = await pedir("/corpus");
+    tabla.replaceChildren();
+    const cab = tabla.insertRow();
+    ["palabra", "español", "videos", "estado"].forEach(t => {
+      const th = document.createElement("th");
+      th.textContent = t;
+      cab.appendChild(th);
+    });
+    d.senas.forEach(s => {
+      const fila = tabla.insertRow();
+      [s.glosa, s.espanol || "—", String(s.videos)].forEach(v => {
+        fila.insertCell().textContent = v;
+      });
+      const celda = fila.insertCell();
+      const chip = document.createElement("span");
+      chip.className = "chip " + s.estado;
+      chip.textContent = s.estado;
+      celda.appendChild(chip);
+      fila.onclick = () => {
+        $("g-palabra").value = s.glosa;
+        if (!$("g-espanol").value.trim() && s.espanol) $("g-espanol").value = s.espanol;
+        mostrarReferencia(s);
+      };
+    });
+    $("n-corpus").textContent = d.senas.length + " palabras";
+  } catch (e) {
+    estado("s-anotar", "No se pudo cargar el corpus: " + e.message, "aviso");
+  }
+}
+
+$("b-glosa").onclick = async () => {
+  const glosa = $("g-palabra").value.trim();
+  if (!glosa) { estado("s-glosa", "Escribe la palabra de la seña.", "aviso"); return; }
+  $("b-glosa").disabled = true;
+  try {
+    const d = await pedir("/glosa?" + new URLSearchParams({
+      glosa: glosa, espanol: $("g-espanol").value }), { method: "POST" });
+    estado("s-glosa", d.nuevo
+      ? "«" + d.glosa + "» quedó registrada como propuesta del anotador."
+      : "«" + d.glosa + "» ya estaba en el corpus (" + d.estado + ").");
+    cargarVocabulario();
+    cargarCorpus();
+  } catch (e) {
+    estado("s-glosa", "No se pudo registrar: " + e.message, "aviso");
+  } finally {
+    $("b-glosa").disabled = false;
+  }
+};
+
+$("b-anotar").onclick = async () => {
+  const archivo = $("f-anotar").files[0];
+  const glosa = $("g-palabra").value.trim();
+  if (!glosa) { estado("s-anotar", "Escribe la palabra de la seña arriba.", "aviso"); return; }
+  if (!archivo) { estado("s-anotar", "Elige o graba el video de la seña.", "aviso"); return; }
+  $("b-anotar").disabled = true;
+  const reloj = conReloj("s-anotar", "Guardando y leyendo la seña...");
+  try {
+    const d = await pedir("/anotar?" + new URLSearchParams({
+      nombre: archivo.name, glosa: glosa, espanol: $("g-espanol").value,
+      notas: $("n-anotar").value, correcto: $("c-anotar").value,
+      espejado: $("e-anotar").checked ? 1 : 0 }), { method: "POST", body: archivo });
+    clearInterval(reloj);
+    $("p-anotar").hidden = false;
+    $("p-anotar").textContent = d.lectura.texto;
+    estado("s-anotar", "Guardada «" + d.glosa + "» (" + d.estado + "). " +
+                       d.videos + " video(s) en esa palabra.");
+    cargarVocabulario();
+    cargarCorpus();
+  } catch (e) {
+    clearInterval(reloj);
+    estado("s-anotar", "No se pudo guardar: " + e.message, "aviso");
+  } finally {
+    $("b-anotar").disabled = false;
+  }
+};
+// ---- instalar como app en el celular ----
+let promptInstalar = null;
+const botonInstalar = $("b-instalar");
+
+window.addEventListener("beforeinstallprompt", evento => {
+  evento.preventDefault();
+  promptInstalar = evento;
+  botonInstalar.hidden = false;
+});
+
+botonInstalar.onclick = async () => {
+  if (!promptInstalar) return;
+  promptInstalar.prompt();
+  await promptInstalar.userChoice;
+  promptInstalar = null;
+  botonInstalar.hidden = true;
+};
+
+window.addEventListener("appinstalled", () => { botonInstalar.hidden = true; });
+
+const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+const yaInstalada = window.matchMedia("(display-mode: standalone)").matches ||
+                    navigator.standalone === true;
+if (esIOS && !yaInstalada) $("aviso-ios").hidden = false;
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>

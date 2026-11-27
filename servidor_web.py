@@ -1,189 +1,278 @@
 # -*- coding: utf-8 -*-
-"""Servidor web local de SenasVe: el celular sube un video y recibe la lectura.
+"""App web de SenasVe, servida por HTTPS en la red local.
 
-El motor corre en este PC; el navegador del celular (misma red Wi-Fi) es la
-interfaz.  Sin dependencias nuevas: biblioteca estandar mas el motor.
+Tres pestanas: lector fonologico, anotacion de senas y traductor en vivo.
+El motor corre en este PC; el celular (misma red Wi-Fi) es la interfaz.
+
+La primera vez hay que generar el certificado (el navegador no presta la
+camara ni el microfono por HTTP simple).  Si falta, el programa imprime el
+comando exacto al arrancar.
 """
 
-import html
 import io
+import json
+import mimetypes
 import os
 import socket
+import ssl
 import tempfile
 import threading
 import time
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import parse_qs, urlparse
 
+import almacen_corpus as corpus
 import motor_fonologico as motor
 
-PUERTO = 8000
+PUERTO = 8443
 MAX_BYTES = 300 * 1024 * 1024
 EXTENSIONES = (".mp4", ".avi", ".mov", ".mkv", ".webm")
-ANALIZANDO = threading.Lock()      # el motor no es seguro entre hilos
 
-ESTILOS = """
- body{font-family:sans-serif;margin:0;padding:24px;background:#141414;color:#eee}
- h1{font-size:1.25em}
- input[type=file]{margin:14px 0;max-width:100%;color:#eee}
- button{font-size:1.1em;padding:12px 30px;border:0;border-radius:8px;
-        background:#2a7;color:#fff}
- button:disabled{background:#555}
- pre{white-space:pre-wrap;background:#1e1e1e;padding:12px;border-radius:8px;
-     font-size:.85em}
- a{color:#7cf}
-"""
+AQUI = os.path.dirname(os.path.abspath(__file__))
+CERTIFICADO = os.path.join(AQUI, "certs", "servidor.pem")
+CLAVE = os.path.join(AQUI, "certs", "servidor-clave.pem")
+CA_PUBLICA = os.path.join(AQUI, "certs", "ca.crt")
+EXTENSIONES_CERT = os.path.join(AQUI, "certs", "servidor.ext")
+PAGINA = os.path.join(AQUI, "web", "app.html")
 
-PAGINA = """<!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SenasVe - lector fonologico</title>
-<style>""" + ESTILOS + """</style>
-</head>
-<body>
-<h1>SenasVe &mdash; lector fonologico de LSV</h1>
-<p>Graba o elige el video de una sena y recibiras su transcripcion del sistema
-de Oviedo. El analisis corre en el PC y tarda alrededor de un minuto.</p>
-<input id="v" type="file" accept="video/*">
-<p><label><input id="esp" type="checkbox"> video espejado (camara frontal)</label></p>
-<button id="b">Analizar</button>
-<p id="estado"></p>
-<script>
-const b = document.getElementById('b'), v = document.getElementById('v'),
-      esp = document.getElementById('esp'), estado = document.getElementById('estado');
-b.onclick = async () => {
-  const f = v.files[0];
-  if (!f) { estado.textContent = 'Elige o graba un video primero.'; return; }
-  b.disabled = true;
-  const t0 = Date.now();
-  const reloj = setInterval(() => {
-    estado.textContent = 'Subiendo y analizando... ' +
-                         Math.round((Date.now() - t0) / 1000) + ' s';
-  }, 1000);
-  try {
-    const r = await fetch('/analizar?nombre=' + encodeURIComponent(f.name) +
-                          '&espejado=' + (esp.checked ? 1 : 0),
-                          {method: 'POST', body: f});
-    clearInterval(reloj);
-    document.open(); document.write(await r.text()); document.close();
-  } catch (e) {
-    clearInterval(reloj); b.disabled = false;
-    estado.textContent = 'Se perdio la conexion con el PC: ' + e;
-  }
-};
-</script>
-</body>
-</html>
-"""
+# archivos que hacen instalable la app en el celular (PWA)
+ESTATICOS = {
+    "/manifest.json": (os.path.join(AQUI, "web", "manifest.json"),
+                       "application/manifest+json; charset=utf-8"),
+    "/sw.js": (os.path.join(AQUI, "web", "sw.js"),
+               "text/javascript; charset=utf-8"),
+    "/icono-192.png": (os.path.join(AQUI, "web", "icono-192.png"), "image/png"),
+    "/icono-512.png": (os.path.join(AQUI, "web", "icono-512.png"), "image/png"),
+    "/ca.crt": (CA_PUBLICA, "application/x-x509-ca-cert"),
+}
 
-RESULTADO = """<!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SenasVe - resultado</title>
-<style>""" + ESTILOS + """</style>
-</head>
-<body>
-<h1>Transcripcion ({{SEG}} s)</h1>
-<pre>{{TEXTO}}</pre>
-<p><a href="/">Analizar otro video</a></p>
-</body>
-</html>
-"""
+OCUPADO = threading.Lock()      # el motor no es seguro entre hilos
 
 
-def analizar(ruta, espejado):
+class ErrorCliente(Exception):
+    def __init__(self, estado, mensaje):
+        super().__init__(mensaje)
+        self.estado = estado
+        self.mensaje = mensaje
+
+
+def leer_linea(texto, etiqueta):
+    for linea in texto.splitlines():
+        if linea.startswith(etiqueta):
+            return linea.split(":", 1)[1].strip()
+    return ""
+
+
+def analizar(ruta, espejado, nombre="video"):
+    """Corre el motor y devuelve su lectura como datos, no como impresion."""
     salida = io.StringIO()
-    with ANALIZANDO, redirect_stdout(salida):
+    with OCUPADO, redirect_stdout(salida):
         motor.transcribir(ruta, sin_espejo=not espejado)
-    return salida.getvalue()
+    # el motor imprime la ruta interna del PC; en pantalla y en el corpus va el
+    # nombre real del video, no un archivo temporal
+    texto = salida.getvalue().replace("Video: " + ruta, "Video: " + nombre, 1)
+    return {"texto": texto,
+            "esquema": leer_linea(texto, "esquema articulatorio"),
+            "estructura": leer_linea(texto, "estructura segmental")}
 
 
 def ip_local():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        s.connect(("8.8.8.8", 80))     # no envia nada: solo revela la ruta de salida
-        return s.getsockname()[0]
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
     except OSError:
         return "127.0.0.1"
-    finally:
-        s.close()
 
 
 class Manejador(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, formato, *args):
-        print("  %s  %s" % (self.address_string(), formato % args))
+        print("  %s  %s" % (time.strftime("%H:%M:%S"), formato % args))
 
-    def enviar(self, codigo, tipo, cuerpo):
-        self.send_response(codigo)
+    def responder(self, estado, cuerpo, tipo="application/json; charset=utf-8"):
+        if isinstance(cuerpo, str):
+            cuerpo = cuerpo.encode("utf-8")
+        self.send_response(estado)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(cuerpo)
 
+    def responder_json(self, datos, estado=200):
+        self.responder(estado, json.dumps(datos, ensure_ascii=False))
+
     def do_GET(self):
-        if urlparse(self.path).path != "/":
-            self.enviar(404, "text/plain; charset=utf-8", b"no existe")
+        partes = urlparse(self.path)
+        estatico = ESTATICOS.get(partes.path)
+        if estatico:
+            ruta, tipo = estatico
+            if not os.path.isfile(ruta):
+                self.responder_json({"error": "falta " + partes.path}, 404)
+                return
+            with open(ruta, "rb") as archivo:
+                self.responder(200, archivo.read(), tipo)
             return
-        self.enviar(200, "text/html; charset=utf-8", PAGINA.encode("utf-8"))
+        if partes.path in ("/", "/index.html"):
+            if not os.path.isfile(PAGINA):
+                self.responder(500, "falta web/app.html",
+                               "text/plain; charset=utf-8")
+                return
+            with open(PAGINA, encoding="utf-8") as f:
+                self.responder(200, f.read(), "text/html; charset=utf-8")
+            return
+        if partes.path == "/vocabulario":
+            consulta = parse_qs(partes.query)
+            try:
+                limite = int(consulta.get("limite", ["40"])[0] or 40)
+            except ValueError:
+                limite = 40
+            self.responder_json({"palabras": corpus.vocabulario(
+                consulta.get("q", [""])[0], limite=max(1, min(limite, 500)))})
+            return
+        if partes.path == "/corpus":
+            self.responder_json({"senas": corpus.listado()})
+            return
+        if partes.path == "/referencia":
+            ruta = corpus.ruta_referencia(
+                parse_qs(partes.query).get("id", [""])[0])
+            if not ruta:
+                self.responder_json({"error": "esa sena no tiene foto"}, 404)
+                return
+            with open(ruta, "rb") as archivo:
+                self.responder(200, archivo.read(),
+                               mimetypes.guess_type(ruta.lower())[0]
+                               or "application/octet-stream")
+            return
+        self.responder_json({"error": "no existe"}, 404)
 
     def do_POST(self):
         partes = urlparse(self.path)
-        if partes.path != "/analizar":
-            self.enviar(404, "text/plain; charset=utf-8", b"no existe")
-            return
-        params = parse_qs(partes.query)
-        nombre = os.path.basename(params.get("nombre", ["video.mp4"])[0]) or "video"
-        ext = os.path.splitext(nombre)[1].lower()
-        if ext not in EXTENSIONES:
-            self.enviar(415, "text/plain; charset=utf-8",
-                        ("formato no admitido: %s" % (ext or "(sin extension)"))
-                        .encode("utf-8"))
-            return
+        try:
+            if partes.path == "/leer":
+                self.leer(parse_qs(partes.query))
+            elif partes.path == "/anotar":
+                self.anotar(parse_qs(partes.query))
+            elif partes.path == "/glosa":
+                self.crear_glosa(parse_qs(partes.query))
+            else:
+                raise ErrorCliente(404, "no existe")
+        except ErrorCliente as error:
+            self.responder_json({"error": error.mensaje}, error.estado)
+        except ValueError as error:
+            self.responder_json({"error": str(error)}, 400)
+        except Exception as error:      # un video roto no debe tumbar el servidor
+            self.responder_json({"error": "el motor no pudo leer este video: %r"
+                                 % (error,)}, 500)
+
+    def recibir_video(self, parametros):
+        nombre = os.path.basename(parametros.get("nombre", ["video.mp4"])[0])
+        extension = os.path.splitext(nombre)[1].lower()
+        if extension not in EXTENSIONES:
+            raise ErrorCliente(415, "formato no admitido: %s"
+                               % (extension or "(sin extension)"))
         largo = int(self.headers.get("Content-Length") or 0)
         if largo <= 0:
-            self.enviar(400, "text/plain; charset=utf-8", b"el video llego vacio")
-            return
+            raise ErrorCliente(400, "el video llego vacio")
         if largo > MAX_BYTES:
-            self.enviar(413, "text/plain; charset=utf-8",
-                        b"video demasiado pesado (maximo 300 MB)")
-            return
-        cuerpo = self.rfile.read(largo)
-        # el nombre lo pone el celular y no es de fiar: el archivo se guarda con
-        # un nombre propio y solo se conserva la extension ya validada
-        fd, ruta = tempfile.mkstemp(suffix=ext, prefix="subida_")
-        with os.fdopen(fd, "wb") as f:
-            f.write(cuerpo)
-        espejado = params.get("espejado", ["0"])[0] == "1"
+            raise ErrorCliente(413, "video demasiado pesado (maximo 300 MB)")
+        return self.rfile.read(largo), extension, nombre
+
+    @staticmethod
+    def espejado(parametros):
+        return parametros.get("espejado", ["0"])[0] == "1"
+
+    def leer(self, parametros):
+        contenido, extension, nombre = self.recibir_video(parametros)
         inicio = time.time()
+        descriptor, ruta = tempfile.mkstemp(suffix=extension, prefix="lectura_")
         try:
-            texto = analizar(ruta, espejado)
-            texto = texto.replace(ruta, nombre, 1)   # sin la ruta temporal del PC
-        except Exception as error:      # un video roto no debe tumbar el servidor
-            texto = "el motor no pudo leer este video: %r" % (error,)
+            with os.fdopen(descriptor, "wb") as archivo:
+                archivo.write(contenido)
+            lectura = analizar(ruta, self.espejado(parametros), nombre)
         finally:
             os.remove(ruta)
-        pagina = (RESULTADO
-                  .replace("{{TEXTO}}", html.escape(texto))
-                  .replace("{{SEG}}", "%.0f" % (time.time() - inicio)))
-        self.enviar(200, "text/html; charset=utf-8", pagina.encode("utf-8"))
+        lectura["segundos"] = round(time.time() - inicio, 1)
+        self.responder_json(lectura)
+
+    def anotar(self, parametros):
+        glosa = parametros.get("glosa", [""])[0]
+        if not corpus.normalizar(glosa):
+            raise ErrorCliente(400, "falta la palabra (glosa) de la sena")
+        contenido, extension, nombre = self.recibir_video(parametros)
+        espejado = self.espejado(parametros)
+        with OCUPADO:
+            ident, ruta = corpus.guardar_video(contenido, extension)
+        try:
+            lectura = analizar(ruta, espejado, nombre)
+            with OCUPADO:
+                sena = corpus.anotar(
+                    glosa, {"id": ident, "ruta": ruta}, lectura,
+                    correcto=parametros.get("correcto", ["si"])[0],
+                    espanol=parametros.get("espanol", [""])[0],
+                    notas=parametros.get("notas", [""])[0],
+                    espejado=espejado)
+        except Exception:
+            os.remove(ruta)     # si no se pudo anotar, el video huerfano sobra
+            raise
+        self.responder_json({"glosa": sena["glosa"], "estado": sena["estado"],
+                             "espanol": sena["espanol"],
+                             "videos": len(sena["videos"]), "lectura": lectura})
+
+    def crear_glosa(self, parametros):
+        with OCUPADO:
+            sena, nuevo = corpus.crear_sena(
+                parametros.get("glosa", [""])[0],
+                espanol=parametros.get("espanol", [""])[0],
+                categoria=parametros.get("categoria", [""])[0],
+                notas=parametros.get("notas", [""])[0])
+        self.responder_json({"glosa": sena["glosa"], "estado": sena["estado"],
+                             "espanol": sena["espanol"], "nuevo": nuevo})
 
 
-if __name__ == "__main__":
+def main():
+    if not os.path.isfile(PAGINA):
+        raise SystemExit("Falta la pagina: %s" % PAGINA)
+    ip = ip_local()
+    if not (os.path.isfile(CERTIFICADO) and os.path.isfile(CLAVE)
+            and os.path.isfile(CA_PUBLICA)):
+        raise SystemExit(
+            "Faltan los certificados. Generelos una sola vez con:\n\n"
+            "  \"C:\\Program Files\\Python311\\python.exe\" -X utf8 "
+            "generar_certificado.py\n\n"
+            "y luego instale certs\\ca.crt en el celular (la app lo explica).")
+
+    if os.path.isfile(EXTENSIONES_CERT):
+        with open(EXTENSIONES_CERT, encoding="ascii", errors="replace") as archivo:
+            if "IP:" + ip not in archivo.read():
+                print("AVISO: el certificado se genero para otra IP (%s)." % ip)
+                print("El celular rechazara el sitio hasta que corra:")
+                print("  python -X utf8 generar_certificado.py")
+                print("(reutiliza la misma CA: no hay que reinstalarla en el telefono)")
+
+    contexto = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    contexto.load_cert_chain(CERTIFICADO, CLAVE)
+
     servidor = ThreadingHTTPServer(("0.0.0.0", PUERTO), Manejador)
+    servidor.socket = contexto.wrap_socket(servidor.socket, server_side=True)
+
     print("SenasVe escuchando en:")
-    print("  http://%s:%d   <- abrela en el celular (misma red Wi-Fi)"
-          % (ip_local(), PUERTO))
-    print("  http://127.0.0.1:%d  <- en este mismo PC" % PUERTO)
-    print("Si Windows pregunta por el firewall, permite el acceso en redes privadas.")
+    print("  https://%s:%d   <- abrela en el celular (misma red Wi-Fi)"
+          % (ip, PUERTO))
+    print("  https://127.0.0.1:%d  <- en este mismo PC" % PUERTO)
+    print("Si el celular dice que la conexion no es privada, falta instalar")
+    print("certs\\ca.crt una sola vez (la pagina lo explica abajo).")
     print("Ctrl+C para detener.")
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:
         print("\nDetenido.")
+
+
+if __name__ == "__main__":
+    main()

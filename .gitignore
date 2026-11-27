@@ -3,3 +3,5 @@ __pycache__/
 Lib/
 *.pyc
 cuadros_demo/
+certs/
+datos/corpus/
