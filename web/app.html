@@ -6,31 +6,33 @@
 <title>SeñasVe</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icono-192.png">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#0b2221">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SeñasVe">
 <style>
-:root{color-scheme:dark}
+:root{color-scheme:dark;--iaet:#00b3b0;--iaet-claro:#4fe0d4;--iaet-lima:#a6cf3b;--iaet-tinta:#04211f}
 *{box-sizing:border-box}
-body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#111;color:#eee}
-header{padding:14px 16px;background:#1b1b1b;border-bottom:1px solid #2a2a2a;display:flex;align-items:center;justify-content:space-between;gap:10px}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#0e1414;color:#eee}
+header{padding:12px 16px;background:linear-gradient(180deg,#0b2221,#101918);border-bottom:1px solid #173b38;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.marca{display:flex;align-items:center;gap:10px;min-width:0}
+.logo-iaet{height:34px;width:auto;display:block;flex:none}
 h1{font-size:1.1em;margin:0;font-weight:600}
-h1 small{font-weight:400;color:#8a8a8a;font-size:.8em;display:block}
-#b-instalar{border:1px solid #2a7;background:#123;color:#7fe;border-radius:8px;padding:9px 12px;font:inherit;font-size:.78em;white-space:nowrap}
+h1 small{font-weight:400;color:#8fa9a6;font-size:.8em;display:block}
+#b-instalar{border:1px solid var(--iaet);background:#082a29;color:var(--iaet-claro);border-radius:8px;padding:9px 12px;font:inherit;font-size:.78em;white-space:nowrap}
 #b-instalar[hidden]{display:none}
-#aviso-ios{margin:0;padding:10px 16px;background:#1a2a22;color:#9cd;font-size:.8em;border-bottom:1px solid #233}
-nav{display:flex;gap:6px;padding:8px 12px;background:#171717;position:sticky;top:0;z-index:5;border-bottom:1px solid #232323}
-nav button{flex:1;padding:11px 6px;font:inherit;font-size:.78em;border:0;border-radius:8px;background:#222;color:#bbb}
-nav button.activo{background:#2a7;color:#fff}
+#aviso-ios{margin:0;padding:10px 16px;background:#0d2b29;color:#9fe3dc;font-size:.8em;border-bottom:1px solid #173b38}
+nav{display:flex;gap:6px;padding:8px 12px;background:#0f1c1b;position:sticky;top:0;z-index:5;border-bottom:1px solid #173b38}
+nav button{flex:1;padding:11px 6px;font:inherit;font-size:.78em;border:0;border-radius:8px;background:#1a2928;color:#a9b8b6}
+nav button.activo{background:linear-gradient(120deg,var(--iaet),var(--iaet-lima));color:var(--iaet-tinta);font-weight:700}
 main{padding:16px;max-width:780px;margin:0 auto}
 section{display:none}
 section.activo{display:block}
 label{display:block;margin:12px 0 4px;font-size:.84em;color:#aaa}
 input[type=text],input[type=file],textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #333;background:#1c1c1c;color:#eee;font:inherit}
 textarea{resize:vertical;min-height:60px}
-button.accion{padding:12px 22px;border:0;border-radius:8px;background:#2a7;color:#fff;font:inherit;font-size:.95em}
-button.sec{background:#333}
+button.accion{padding:12px 22px;border:0;border-radius:8px;background:linear-gradient(120deg,var(--iaet),var(--iaet-lima));color:var(--iaet-tinta);font:inherit;font-size:.95em;font-weight:600}
+button.sec{background:#182a28;border:1px solid #25504b;color:#bfe7e2;font-weight:500}
 button:disabled{opacity:.55}
 pre{white-space:pre-wrap;background:#181818;border:1px solid #262626;border-radius:8px;padding:12px;font-size:.76em;line-height:1.4;overflow:auto;max-height:62vh;margin:12px 0 0}
 p.estado{font-size:.85em;color:#8fd0e8;margin:10px 0 0;min-height:1.2em}
@@ -44,8 +46,8 @@ table{width:100%;border-collapse:collapse;font-size:.84em;margin-top:10px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #262626}
 th{color:#888;font-weight:500}
 .chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:.78em;background:#2a2a2a;color:#bbb}
-.chip.anotada{background:#1d3a4a;color:#9cd}
-.chip.validada{background:#2a7;color:#031}
+.chip.anotada{background:#123a3d;color:#8fe3da}
+.chip.validada{background:var(--iaet);color:var(--iaet-tinta)}
 .tabla-caja{max-height:46vh;overflow:auto;border-radius:8px}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:#202020}
@@ -54,7 +56,7 @@ tbody tr:hover{background:#202020}
 .camara.abierta{display:block}
 .camara video{width:100%;height:100%;object-fit:cover;display:block}
 .camara.frontal video{transform:scaleX(-1)}
-.camara .marco{position:absolute;inset:7% 6%;border:2px dashed rgba(255,255,255,.5);border-radius:14px;pointer-events:none}
+.camara .marco{position:absolute;inset:7% 6%;border:2px dashed rgba(0,214,200,.55);border-radius:14px;pointer-events:none}
 .camara .marco span{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;font-size:.72em;color:#e8e8e8;text-shadow:0 1px 4px #000}
 .camara .cuenta{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:700;font-size:1.05em;color:#fff;text-shadow:0 1px 4px #000}
 #lienzo-vivo{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -64,19 +66,23 @@ tbody tr:hover{background:#202020}
 .sub-chico{margin:4px 0 0;font-size:.85em;color:#9cd;min-height:1em}
 .frase{margin:8px 0 0;font-size:.9em;color:#aaa;line-height:1.4;min-height:1em}
 .vista{width:100%;margin-top:10px;border-radius:8px;background:#000;max-height:60vh}
-details.caja summary{cursor:pointer;color:#7fe}
+details.caja summary{cursor:pointer;color:var(--iaet-claro)}
 details.caja summary h2{display:inline;font-size:.95em}
 button.chip{border:0;cursor:pointer;font:inherit;font-size:.78em}
 .leyenda{font-size:.85em;color:#999;line-height:1.5}
 .leyenda li{margin:4px 0}
 footer{padding:16px;max-width:780px;margin:0 auto;border-top:1px solid #232323}
 footer details{font-size:.82em;color:#999}
-footer summary{cursor:pointer;color:#7fe}
+footer summary{cursor:pointer;color:var(--iaet-claro)}
 footer ol{margin:10px 0 0;padding-left:20px;line-height:1.65}
-footer a{color:#7fe}
+footer a{color:var(--iaet-claro)}
+.credito{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid #173b38}
+.logo-credito{height:26px;width:auto;flex:none}
+.credito p{margin:0;font-size:.8em;color:#9fb5b2;line-height:1.45}
+.credito strong{color:var(--iaet-claro);font-weight:600}
 .galeria-cm{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;max-height:52vh;overflow:auto;margin-top:10px;padding-right:4px}
 .cm-carta{background:#1b1b1b;border:1px solid #2a2a2a;border-radius:10px;padding:6px;color:#ddd;font:inherit;text-align:center;cursor:pointer}
-.cm-carta:hover{border-color:#2a7}
+.cm-carta:hover{border-color:var(--iaet)}
 .cm-carta.activa{border-color:#2ec6cf;box-shadow:0 0 0 1px #2ec6cf inset}
 .cm-carta img,.cm-sin-foto{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:7px;background:#000}
 .cm-sin-foto{display:flex;align-items:center;justify-content:center;font-size:.68em;color:#777}
@@ -93,7 +99,10 @@ footer a{color:#7fe}
 </head>
 <body>
 <header>
-  <h1>SeñasVe <small>lengua de señas venezolana &rarr; español escrito</small></h1>
+  <div class="marca">
+    <img class="logo-iaet" src="/iaet.png" alt="IAET">
+    <h1>SeñasVe <small>lengua de señas venezolana &rarr; español escrito</small></h1>
+  </div>
   <button id="b-instalar" hidden>Instalar</button>
 </header>
 <p id="aviso-ios" hidden>Para tenerla como app: toca <strong>Compartir</strong>
@@ -317,6 +326,11 @@ footer a{color:#7fe}
 </main>
 
 <footer>
+  <div class="credito">
+    <img class="logo-credito" src="/iaet.png" alt="IAET">
+    <p>Diseñado y desarrollado por el <strong>IAET</strong><br>
+       Programador: <strong>Ing. Javier Ramírez</strong></p>
+  </div>
   <details>
     <summary>El celular no da la cámara o no aparece «Instalar»</summary>
     <ol>
