@@ -18,9 +18,9 @@ UMBRAL_MOVIMIENTO = 0.30  # palmas recorridas en la ventana para llamarlo movimi
 VENTANA_MOV = 0.45        # segundos de la ventana
 PAUSA_FIN = 1.80          # quietud larga con la mano a la vista
 DURACION_MIN = 0.40
-DURACION_MAX = 4.0
+DURACION_MAX = 6.0        # BUENOS DIAS sola ya dura 4.3 s de movimiento
 PRECARGA = 0.30           # cuadros que se guardan antes del primer movimiento
-SIN_MANOS_FIN = 1.00
+SIN_MANOS_FIN = 1.60      # un parpadeo del detector no parte una sena compuesta
 
 
 def _palma(puntos):
