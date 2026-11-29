@@ -918,8 +918,8 @@ def describir_segmento(s, registros, rasgos, etiquetas, tray, catalogo, pasivas,
         "#%d %s (%.0f%%)" % (c["n"], c["glosa"], p * 100)
         for p, c in cotejar(f, catalogo, top=3)))
     if f["puno"]:
-        lineas.append("    (los cuatro dedos estan cerrados: la seleccion de "
-                      "Oviedo no es observable aqui)")
+        lineas.append("    (los cuatro dedos estan cerrados: la seleccion "
+                      "no es observable aqui)")
     lineas.append("  superficie de la mano: %s" % (superficie or "?"))
     lineas.append("  locacion             : %s" % (locacion or "?"))
     lineas.append("  proximidad           : %s" % (proximidad or "?"))
@@ -941,9 +941,9 @@ def describir_mano_pasiva(registros, catalogo, pasivas, mano_idx):
     print("  configuracion manual : %s  (%d de %d cuadros)" %
           (dominante, veces, len(etiquetas)))
     if dominante in pasivas:
-        print("  regla de Oviedo      : CM permitida en la mano pasiva")
+        print("  regla de la mano pasiva: CM permitida")
     else:
-        print("  regla de Oviedo      : FUERA de las 7 CM permitidas "
+        print("  regla de la mano pasiva: FUERA de las 7 CM permitidas "
               "(solo ocurre en senas con clasificador)")
     reg = next((r for r in reversed(registros) if len(r["manos"]) > mano_idx), None)
     if reg:

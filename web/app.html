@@ -121,9 +121,8 @@ footer a{color:var(--iaet-claro)}
   <section id="lector" class="activo">
     <div class="caja">
       <h2>Leer una seña grabada</h2>
-      <p class="nota">Sube el video de una seña y recibe su transcripción en el
-      sistema de Oviedo (segmentos M/D/T, configuración manual, ubicación,
-      movimiento).</p>
+      <p class="nota">Sube el video de una seña y recibe su transcripción
+      (segmentos M/D/T, configuración manual, ubicación, movimiento).</p>
       <label for="f-leer">Video de la seña</label>
       <input id="f-leer" type="file" accept="video/*">
       <label><input id="e-leer" type="checkbox"> el video está espejado
@@ -161,14 +160,14 @@ footer a{color:var(--iaet-claro)}
       regístrala aquí con el número que tú indiques: desde ese momento aparece
       primero en los candidatos. La etiqueta se copia de la lectura, en la
       línea «configuracion manual». Los números 1 a 114 ya existen en el
-      catálogo de Oviedo; usa del 115 en adelante para no confundir.</p>
+      catálogo; usa del 115 en adelante para no confundir.</p>
       <div class="fila">
         <div>
           <label for="cm-n">Mi número</label>
           <input id="cm-n" type="text" inputmode="numeric" placeholder="115">
         </div>
         <div>
-          <label for="cm-etiqueta">Etiqueta (notación de Oviedo)</label>
+          <label for="cm-etiqueta">Etiqueta</label>
           <input id="cm-etiqueta" type="text" list="etiquetas-cm"
                  autocomplete="off" placeholder="4+/a+">
           <datalist id="etiquetas-cm"></datalist>
@@ -186,8 +185,8 @@ footer a{color:var(--iaet-claro)}
     <details class="caja" id="caja-catalogo-cm">
       <summary><h2>Catálogo visual de las CM (1 a 114)</h2></summary>
       <p class="nota">Cada configuración manual con su animación, en el orden
-      del catálogo de Oviedo. Toca una para verla en grande, con su etiqueta y
-      una seña que la usa.</p>
+      del catálogo. Toca una para verla en grande, con su etiqueta y una seña
+      que la usa.</p>
       <label for="f-cm">Buscar</label>
       <input id="f-cm" type="text" inputmode="search"
              placeholder="número, etiqueta o ejemplo: 14, CUIDAR">
