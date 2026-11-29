@@ -260,6 +260,8 @@ class Manejador(BaseHTTPRequestHandler):
                 self.borrar_cm(parse_qs(partes.query))
             elif partes.path == "/vivo":
                 self.vivo(parse_qs(partes.query))
+            elif partes.path == "/puntos":
+                self.puntos(parse_qs(partes.query))
             else:
                 raise ErrorCliente(404, "no existe")
         except ErrorCliente as error:
@@ -390,6 +392,24 @@ class Manejador(BaseHTTPRequestHandler):
         except Exception as error:
             raise ErrorCliente(500, "el traductor en vivo fallo: %r" % (error,))
         self.responder_json(resultado)
+
+    def puntos(self, parametros):
+        largo = int(self.headers.get("Content-Length") or 0)
+        if largo <= 0:
+            raise ErrorCliente(400, "no llego ningun cuadro")
+        if largo > 2 * 1024 * 1024:
+            raise ErrorCliente(413, "cuadro demasiado grande")
+        imagen = cv2.imdecode(np.frombuffer(self.rfile.read(largo), np.uint8),
+                              cv2.IMREAD_COLOR)
+        if imagen is None:
+            raise ErrorCliente(400, "el cuadro no se pudo decodificar")
+        try:
+            manos = traductor_vivo.manos_estaticas(
+                cv2.cvtColor(imagen, cv2.COLOR_BGR2RGB))
+        except Exception as error:
+            raise ErrorCliente(500, "no se pudieron ubicar las manos: %r"
+                               % (error,))
+        self.responder_json({"manos": manos})
 
 
 def main():

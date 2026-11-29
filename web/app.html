@@ -59,7 +59,7 @@ tbody tr:hover{background:#202020}
 .camara .marco{position:absolute;inset:7% 6%;border:2px dashed rgba(0,214,200,.55);border-radius:14px;pointer-events:none}
 .camara .marco span{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;font-size:.72em;color:#e8e8e8;text-shadow:0 1px 4px #000}
 .camara .cuenta{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:700;font-size:1.05em;color:#fff;text-shadow:0 1px 4px #000}
-#lienzo-vivo{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#lienzo-vivo,#lienzo-anotar{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #caja-cam-vivo video{object-fit:contain}
 .subtitulos{margin-top:14px;background:#0e1a12;border:1px solid #1f3a2a;border-radius:12px;padding:14px}
 .sub-grande{font-size:1.75em;line-height:1.15;margin:0;font-weight:700;color:#eaffea;min-height:1.2em;word-break:break-word}
@@ -256,6 +256,7 @@ footer a{color:var(--iaet-claro)}
       <button id="b-fin-anotar" class="accion" hidden>Detener grabación</button>
       <div id="caja-cam-anotar" class="camara">
         <video id="v-anotar" playsinline muted autoplay></video>
+        <canvas id="lienzo-anotar"></canvas>
         <div class="marco"><span>De pie, a un paso y medio: que se vean la
           cabeza, los hombros y la cadera. La mano, entera dentro del recuadro.
           Una sola seña por grabación.</span></div>
@@ -385,10 +386,10 @@ const dos = n => String(n).padStart(2, "0");
 // getUserMedia devuelve los cuadros sin espejar: el espejo de la vista previa
 // es solo cosmético, así que el motor siempre recibe un video sin espejo.
 function grabadora({ video, caja, boton, detener, cuenta, camara, estadoId,
-                     alTerminar }) {
+                     lienzo, alTerminar }) {
   const MAXIMO = 8;
   let flujo = null, grabador = null, trozos = [], relojes = [], autoFin = null;
-  let descartar = false;
+  let descartar = false, sesionPuntos = null;
 
   function limpiar() {
     relojes.forEach(clearInterval);
@@ -399,6 +400,10 @@ function grabadora({ video, caja, boton, detener, cuenta, camara, estadoId,
 
   function soltar() {
     limpiar();
+    if (sesionPuntos) {
+      sesionPuntos.activa = false;
+      sesionPuntos = null;
+    }
     if (flujo) flujo.getTracks().forEach(pista => pista.stop());
     flujo = null;
     video.srcObject = null;
@@ -408,6 +413,37 @@ function grabadora({ video, caja, boton, detener, cuenta, camara, estadoId,
     detener.hidden = true;
     detener.disabled = true;
     cuenta.textContent = "";
+    if (lienzo) limpiarLienzo(lienzo);
+  }
+
+  // Mientras la camara esta abierta, el PC va ubicando las manos en cuadros
+  // sueltos y aqui se pintan: sirve para ver que el encuadre capta la sena.
+  async function buclePuntos(sesion) {
+    const captura = document.createElement("canvas");
+    const ctx = captura.getContext("2d");
+    while (sesion.activa) {
+      if (video.readyState < 2 || !video.videoWidth) {
+        await espera(100);
+        continue;
+      }
+      if (captura.width !== 480) {
+        captura.width = 480;
+        captura.height = Math.round(480 * video.videoHeight / video.videoWidth);
+      }
+      ctx.drawImage(video, 0, 0, captura.width, captura.height);
+      const jpeg = await new Promise(r => captura.toBlob(r, "image/jpeg", 0.6));
+      if (!jpeg || !sesion.activa) break;
+      try {
+        const d = await pedir("/puntos", { method: "POST", body: jpeg });
+        if (!sesion.activa) break;
+        pintarManos(lienzo, video, d.manos || [],
+                    caja.classList.contains("frontal"), "cover");
+      } catch (e) {
+        await espera(300);   // el PC no respondio a este cuadro; se reintenta
+      }
+      await espera(120);
+    }
+    limpiarLienzo(lienzo);
   }
 
   async function abrir() {
@@ -435,6 +471,10 @@ function grabadora({ video, caja, boton, detener, cuenta, camara, estadoId,
     video.play().catch(() => {});
     caja.classList.toggle("frontal", camara.value === "user");
     caja.classList.add("abierta");
+    if (lienzo) {
+      sesionPuntos = { activa: true };
+      buclePuntos(sesionPuntos);
+    }
     boton.hidden = true;
     detener.hidden = false;
     let n = 3;
@@ -798,6 +838,7 @@ const camaraAnotar = grabadora({
   video: $("v-anotar"), caja: $("caja-cam-anotar"), boton: $("b-cam-anotar"),
   detener: $("b-fin-anotar"), cuenta: $("cuenta-anotar"),
   camara: $("cam-anotar"), estadoId: "s-anotar",
+  lienzo: $("lienzo-anotar"),
   alTerminar: (archivo) => {
     grabadoAnotar = archivo;
     mostrarVista(archivo);
@@ -884,18 +925,16 @@ async function cargarPlantillas() {
   }
 }
 
-function zonaVideo(video, lienzo) {
-  // el mismo encuadre que pinta object-fit: contain
+function zonaVideo(video, lienzo, ajuste = "contain") {
+  // el mismo encuadre que pinta object-fit (contain en vivo, cover al anotar)
   const anchoCaja = lienzo.clientWidth, altoCaja = lienzo.clientHeight;
-  const escala = Math.min(anchoCaja / video.videoWidth,
-                          altoCaja / video.videoHeight);
+  const escala = (ajuste === "cover" ? Math.max : Math.min)(
+    anchoCaja / video.videoWidth, altoCaja / video.videoHeight);
   const ancho = video.videoWidth * escala, alto = video.videoHeight * escala;
   return { x: (anchoCaja - ancho) / 2, y: (altoCaja - alto) / 2, ancho, alto };
 }
 
-function dibujarManos(d) {
-  const lienzo = $("lienzo-vivo");
-  const video = $("v-vivo");
+function pintarManos(lienzo, video, manos, frontal, ajuste = "contain") {
   const anchoCaja = lienzo.clientWidth, altoCaja = lienzo.clientHeight;
   if (!anchoCaja || !altoCaja || !video.videoWidth) return;
   const dpr = window.devicePixelRatio || 1;
@@ -906,13 +945,11 @@ function dibujarManos(d) {
   const ctx = lienzo.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, anchoCaja, altoCaja);
-  const caja = zonaVideo(video, lienzo);
-  const frontal = $("caja-cam-vivo").classList.contains("frontal");
+  const caja = zonaVideo(video, lienzo, ajuste);
   const punto = ([x, y]) => [
     caja.x + (frontal ? 1 - x : x) * caja.ancho,
     caja.y + y * caja.alto,
   ];
-  const manos = d.manos || [];
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   manos.forEach(puntos => {
     const pts = puntos.map(punto);
@@ -947,6 +984,17 @@ function dibujarManos(d) {
   }
   ctx.fillStyle = manos.length ? "#04231c" : "#cfcfcf";
   ctx.fillText(texto, 19, 28);
+}
+
+function dibujarManos(d) {
+  pintarManos($("lienzo-vivo"), $("v-vivo"), d.manos || [],
+              $("caja-cam-vivo").classList.contains("frontal"), "contain");
+}
+
+function limpiarLienzo(lienzo) {
+  const ctx = lienzo.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, lienzo.width, lienzo.height);
 }
 
 function mostrarVivo(d) {
@@ -1044,8 +1092,7 @@ function apagarVivo() {
   vivo = null;
   $("v-vivo").srcObject = null;
   $("caja-cam-vivo").classList.remove("abierta");
-  const lienzo = $("lienzo-vivo");
-  lienzo.getContext("2d").clearRect(0, 0, lienzo.width, lienzo.height);
+  limpiarLienzo($("lienzo-vivo"));
   $("subtitulos-vivo").hidden = true;
   $("b-cam-vivo").disabled = false;
   $("b-apagar-vivo").hidden = true;

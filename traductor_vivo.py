@@ -6,6 +6,8 @@ No se guarda ningun cuadro: la imagen solo se usa para ubicar las manos y
 decidir que sena se articulo.
 """
 
+import threading
+
 import numpy as np
 import mediapipe as mp
 from mediapipe.tasks import python as mp_python
@@ -25,6 +27,33 @@ SIN_MANOS_FIN = 1.60      # un parpadeo del detector no parte una sena compuesta
 
 def _palma(puntos):
     return float(np.linalg.norm(puntos[0] - puntos[9])) or 1e-6
+
+
+_ESTATICO = None
+_ESTATICO_LOCK = threading.Lock()
+
+
+def manos_estaticas(rgb):
+    """Manos de un cuadro suelto, para mostrar los puntos al anotar.
+
+    Va aparte del traductor porque este consume cuadros en modo video con
+    su propia marca de tiempo; mezclar ambos desordenaria el seguimiento.
+    """
+    global _ESTATICO
+    with _ESTATICO_LOCK:
+        if _ESTATICO is None:
+            _ESTATICO = mp_vision.HandLandmarker.create_from_options(
+                mp_vision.HandLandmarkerOptions(
+                    base_options=mp_python.BaseOptions(
+                        model_asset_path=motor.MODELO_MANOS),
+                    running_mode=mp_vision.RunningMode.IMAGE, num_hands=2,
+                    min_hand_detection_confidence=0.5,
+                    min_tracking_confidence=0.5))
+        imagen = mp.Image(image_format=mp.ImageFormat.SRGB,
+                          data=np.ascontiguousarray(rgb))
+        resultado = _ESTATICO.detect(imagen)
+    return [[[round(float(p.x), 4), round(float(p.y), 4)] for p in lm]
+            for lm in resultado.hand_landmarks]
 
 
 class Segmentador:
