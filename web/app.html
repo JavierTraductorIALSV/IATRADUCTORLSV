@@ -50,6 +50,13 @@ th{color:#888;font-weight:500}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:#202020}
 #i-ref{max-width:100%;border-radius:8px;margin-top:10px;display:block}
+.camara{position:relative;display:none;margin-top:12px;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:3/4;max-height:72vh}
+.camara.abierta{display:block}
+.camara video{width:100%;height:100%;object-fit:cover;display:block}
+.camara.frontal video{transform:scaleX(-1)}
+.camara .marco{position:absolute;inset:7% 6%;border:2px dashed rgba(255,255,255,.5);border-radius:14px;pointer-events:none}
+.camara .marco span{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;font-size:.72em;color:#e8e8e8;text-shadow:0 1px 4px #000}
+.camara .cuenta{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:700;font-size:1.05em;color:#fff;text-shadow:0 1px 4px #000}
 .leyenda{font-size:.85em;color:#999;line-height:1.5}
 .leyenda li{margin:4px 0}
 footer{padding:16px;max-width:780px;margin:0 auto;border-top:1px solid #232323}
@@ -84,9 +91,31 @@ footer a{color:#7fe}
       <label for="f-leer">Video de la seña</label>
       <input id="f-leer" type="file" accept="video/*">
       <label><input id="e-leer" type="checkbox"> el video está espejado
-        (cámara frontal)</label>
+        (grabado con la cámara frontal del teléfono)</label>
+      <div class="fila">
+        <div>
+          <label for="cam-leer">O grabarla aquí mismo con la cámara</label>
+          <select id="cam-leer">
+            <option value="user">Frontal (yo hago la seña)</option>
+            <option value="environment">Trasera</option>
+          </select>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button id="b-cam-leer" class="accion sec">Grabar con la cámara</button>
+        </div>
+      </div>
+      <button id="b-fin-leer" class="accion" hidden>Detener grabación</button>
+      <div id="caja-cam-leer" class="camara">
+        <video id="v-leer" playsinline muted autoplay></video>
+        <div class="marco"><span>De pie, a un paso y medio: que se vean la
+          cabeza, los hombros y la cadera. La mano, entera dentro del recuadro.
+          Una sola seña por grabación.</span></div>
+        <div class="cuenta" id="cuenta-leer"></div>
+      </div>
       <button id="b-leer" class="accion">Leer la seña</button>
       <p id="s-leer" class="estado"></p>
+      <p id="a-leer" class="aviso" hidden></p>
       <pre id="p-leer" hidden></pre>
     </div>
   </section>
@@ -127,7 +156,29 @@ footer a{color:#7fe}
       automática y la marca. Eso es lo que construye el corpus.</p>
       <label for="f-anotar">Video de la seña</label>
       <input id="f-anotar" type="file" accept="video/*">
-      <label><input id="e-anotar" type="checkbox"> el video está espejado</label>
+      <label><input id="e-anotar" type="checkbox"> el video está espejado
+        (cámara frontal)</label>
+      <div class="fila">
+        <div>
+          <label for="cam-anotar">O grabarla aquí mismo con la cámara</label>
+          <select id="cam-anotar">
+            <option value="user">Frontal (el anotador hace la seña)</option>
+            <option value="environment">Trasera (graba a otra persona)</option>
+          </select>
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button id="b-cam-anotar" class="accion sec">Grabar con la cámara</button>
+        </div>
+      </div>
+      <button id="b-fin-anotar" class="accion" hidden>Detener grabación</button>
+      <div id="caja-cam-anotar" class="camara">
+        <video id="v-anotar" playsinline muted autoplay></video>
+        <div class="marco"><span>De pie, a un paso y medio: que se vean la
+          cabeza, los hombros y la cadera. La mano, entera dentro del recuadro.
+          Una sola seña por grabación.</span></div>
+        <div class="cuenta" id="cuenta-anotar"></div>
+      </div>
       <label for="c-anotar">¿La lectura automática describe bien la seña?</label>
       <select id="c-anotar">
         <option value="si">Sí, es correcta</option>
@@ -138,6 +189,7 @@ footer a{color:#7fe}
       <textarea id="n-anotar" placeholder="Variante regional, significado, aclaratorias..."></textarea>
       <button id="b-anotar" class="accion">Guardar anotación</button>
       <p id="s-anotar" class="estado"></p>
+      <p id="a-anotar" class="aviso" hidden></p>
       <pre id="p-anotar" hidden></pre>
     </div>
 
@@ -154,8 +206,10 @@ footer a{color:#7fe}
   <section id="vivo">
     <div class="caja">
       <h2>Traductor en vivo</h2>
-      <p class="nota">Esta pestaña es la meta del proyecto y va al final, porque
-      el vocabulario del traductor es el corpus anotado: sin señas anotadas no
+      <p class="nota">La cámara ya se puede usar para leer una seña aquí mismo,
+      en las pestañas 1 y 2: se graba dentro de la app y el PC la lee al
+      instante. Los subtítulos en vivo son el último paso, porque el
+      vocabulario del traductor es el corpus anotado: sin señas anotadas no
       hay nada que mostrar como subtítulo.</p>
       <ul class="leyenda">
         <li>Cámara del celular, en vivo, con la mano a la vista.</li>
@@ -212,6 +266,135 @@ function conReloj(idEstado, texto) {
     texto + " " + Math.round((Date.now() - t0) / 1000) + " s"), 1000);
 }
 
+function mostrarAvisos(id, avisos) {
+  const p = $(id);
+  p.textContent = (avisos || []).join(" ");
+  p.hidden = !(avisos && avisos.length);
+}
+
+const dos = n => String(n).padStart(2, "0");
+
+// Graba con la cámara del teléfono dentro de la app y entrega el archivo.
+// getUserMedia devuelve los cuadros sin espejar: el espejo de la vista previa
+// es solo cosmético, así que el motor siempre recibe un video sin espejo.
+function grabadora({ video, caja, boton, detener, cuenta, camara, estadoId,
+                     alTerminar }) {
+  const MAXIMO = 8;
+  let flujo = null, grabador = null, trozos = [], relojes = [], autoFin = null;
+  let descartar = false;
+
+  function limpiar() {
+    relojes.forEach(clearInterval);
+    relojes = [];
+    clearTimeout(autoFin);
+    autoFin = null;
+  }
+
+  function soltar() {
+    limpiar();
+    if (flujo) flujo.getTracks().forEach(pista => pista.stop());
+    flujo = null;
+    video.srcObject = null;
+    caja.classList.remove("abierta");
+    boton.hidden = false;
+    boton.disabled = false;
+    detener.hidden = true;
+    detener.disabled = true;
+    cuenta.textContent = "";
+  }
+
+  async function abrir() {
+    descartar = false;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      estado(estadoId, "Este navegador no abre la cámara dentro de la app. " +
+        "Graba con la app de cámara del teléfono y elige el video.", "aviso");
+      return;
+    }
+    boton.disabled = true;
+    estado(estadoId, "Pidiendo permiso para la cámara...");
+    try {
+      flujo = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: camara.value, width: { ideal: 1280 },
+                 height: { ideal: 720 }, frameRate: { ideal: 30 } }
+      });
+    } catch (e) {
+      boton.disabled = false;
+      estado(estadoId, "No se pudo abrir la cámara (" + e.name + "). " +
+        "Revisa el permiso de cámara de este navegador para el sitio.", "aviso");
+      return;
+    }
+    video.srcObject = flujo;
+    video.play().catch(() => {});
+    caja.classList.toggle("frontal", camara.value === "user");
+    caja.classList.add("abierta");
+    boton.hidden = true;
+    detener.hidden = false;
+    let n = 3;
+    cuenta.textContent = "Prepárate: " + n;
+    estado(estadoId, "Acomódate: la grabación empieza en 3 segundos.");
+    relojes.push(setInterval(() => {
+      n -= 1;
+      if (n > 0) { cuenta.textContent = "Prepárate: " + n; return; }
+      limpiar();
+      empezar();
+    }, 1000));
+  }
+
+  function empezar() {
+    const tipos = ["video/mp4;codecs=avc1.42E01E", "video/mp4",
+                   "video/webm;codecs=vp8", "video/webm;codecs=vp9"];
+    const tipo = window.MediaRecorder &&
+                 tipos.find(t => MediaRecorder.isTypeSupported(t));
+    if (!tipo) {
+      soltar();
+      estado(estadoId, "Este navegador no puede grabar video dentro de la " +
+        "app. Graba con la app de cámara y elige el video.", "aviso");
+      return;
+    }
+    trozos = [];
+    grabador = new MediaRecorder(flujo,
+      { mimeType: tipo, videoBitsPerSecond: 3500000 });
+    grabador.ondataavailable = e => {
+      if (e.data && e.data.size) trozos.push(e.data);
+    };
+    grabador.onstop = terminar;
+    grabador.start(200);
+    const t0 = Date.now();
+    detener.disabled = false;
+    cuenta.textContent = "● grabando 0.0 s de " + MAXIMO + " s";
+    estado(estadoId, "Grabando la seña...");
+    relojes.push(setInterval(() => {
+      cuenta.textContent = "● grabando " +
+        ((Date.now() - t0) / 1000).toFixed(1) + " s de " + MAXIMO + " s";
+    }, 200));
+    autoFin = setTimeout(parar, MAXIMO * 1000);
+  }
+
+  function parar() {
+    if (grabador && grabador.state !== "inactive") grabador.stop();
+  }
+
+  function terminar() {
+    if (descartar) { descartar = false; return; }
+    const tipo = grabador.mimeType;
+    const extension = tipo.includes("mp4") ? ".mp4" : ".webm";
+    const blob = new Blob(trozos, { type: tipo });
+    const ahora = new Date();
+    const nombre = "sena_" + ahora.getFullYear() + dos(ahora.getMonth() + 1) +
+      dos(ahora.getDate()) + "_" + dos(ahora.getHours()) +
+      dos(ahora.getMinutes()) + dos(ahora.getSeconds()) + extension;
+    soltar();
+    if (!blob.size) {
+      estado(estadoId, "La grabación salió vacía; prueba otra vez.", "aviso");
+      return;
+    }
+    alTerminar(new File([blob], nombre, { type: tipo }), false);
+  }
+
+  return { abrir, parar, cerrar: () => { descartar = true; parar(); soltar(); } };
+}
+
 document.querySelectorAll("nav button").forEach(boton => {
   boton.onclick = () => {
     document.querySelectorAll("nav button").forEach(b =>
@@ -219,30 +402,51 @@ document.querySelectorAll("nav button").forEach(boton => {
     document.querySelectorAll("main section").forEach(s =>
       s.classList.toggle("activo", s.id === boton.dataset.tab));
     if (boton.dataset.tab === "anotar") { cargarVocabulario(); cargarCorpus(); }
+    if (boton.dataset.tab !== "lector") camaraLeer.cerrar();
+    if (boton.dataset.tab !== "anotar") camaraAnotar.cerrar();
   };
 });
 
 // ---- pestana 1: lector fonologico ----
-$("b-leer").onclick = async () => {
-  const archivo = $("f-leer").files[0];
-  if (!archivo) { estado("s-leer", "Elige o graba un video primero.", "aviso"); return; }
+async function leerVideo(archivo, espejado) {
   $("b-leer").disabled = true;
+  $("p-leer").hidden = true;
+  mostrarAvisos("a-leer", []);
   const reloj = conReloj("s-leer", "Analizando...");
   try {
     const d = await pedir("/leer?nombre=" + encodeURIComponent(archivo.name) +
-                          "&espejado=" + ($("e-leer").checked ? 1 : 0),
+                          "&espejado=" + (espejado ? 1 : 0),
                           { method: "POST", body: archivo });
     clearInterval(reloj);
     $("p-leer").hidden = false;
     $("p-leer").textContent = d.texto;
     estado("s-leer", "Listo en " + d.segundos + " s. Estructura: " + d.estructura);
+    mostrarAvisos("a-leer", d.avisos);
   } catch (e) {
     clearInterval(reloj);
     estado("s-leer", "No se pudo leer: " + e.message, "aviso");
   } finally {
     $("b-leer").disabled = false;
   }
+}
+
+$("b-leer").onclick = () => {
+  const archivo = $("f-leer").files[0];
+  if (!archivo) {
+    estado("s-leer", "Elige un video o graba uno con la cámara.", "aviso");
+    return;
+  }
+  leerVideo(archivo, $("e-leer").checked);
 };
+
+const camaraLeer = grabadora({
+  video: $("v-leer"), caja: $("caja-cam-leer"), boton: $("b-cam-leer"),
+  detener: $("b-fin-leer"), cuenta: $("cuenta-leer"),
+  camara: $("cam-leer"), estadoId: "s-leer",
+  alTerminar: (archivo, espejado) => leerVideo(archivo, espejado),
+});
+$("b-cam-leer").onclick = camaraLeer.abrir;
+$("b-fin-leer").onclick = camaraLeer.parar;
 
 // ---- pestana 2: anotacion ----
 async function cargarVocabulario() {
@@ -307,6 +511,26 @@ async function cargarCorpus() {
   }
 }
 
+let grabadoAnotar = null;
+$("f-anotar").onchange = () => {
+  grabadoAnotar = null;
+  mostrarAvisos("a-anotar", []);
+};
+
+const camaraAnotar = grabadora({
+  video: $("v-anotar"), caja: $("caja-cam-anotar"), boton: $("b-cam-anotar"),
+  detener: $("b-fin-anotar"), cuenta: $("cuenta-anotar"),
+  camara: $("cam-anotar"), estadoId: "s-anotar",
+  alTerminar: (archivo) => {
+    grabadoAnotar = archivo;
+    estado("s-anotar", "Grabación lista (" +
+      (archivo.size / 1048576).toFixed(1) + " MB). Escribe la palabra y toca " +
+      "Guardar anotación.");
+  },
+});
+$("b-cam-anotar").onclick = camaraAnotar.abrir;
+$("b-fin-anotar").onclick = camaraAnotar.parar;
+
 $("b-glosa").onclick = async () => {
   const glosa = $("g-palabra").value.trim();
   if (!glosa) { estado("s-glosa", "Escribe la palabra de la seña.", "aviso"); return; }
@@ -327,22 +551,26 @@ $("b-glosa").onclick = async () => {
 };
 
 $("b-anotar").onclick = async () => {
-  const archivo = $("f-anotar").files[0];
+  const archivo = grabadoAnotar || $("f-anotar").files[0];
   const glosa = $("g-palabra").value.trim();
   if (!glosa) { estado("s-anotar", "Escribe la palabra de la seña arriba.", "aviso"); return; }
   if (!archivo) { estado("s-anotar", "Elige o graba el video de la seña.", "aviso"); return; }
+  const espejado = grabadoAnotar ? false : $("e-anotar").checked;
   $("b-anotar").disabled = true;
+  mostrarAvisos("a-anotar", []);
   const reloj = conReloj("s-anotar", "Guardando y leyendo la seña...");
   try {
     const d = await pedir("/anotar?" + new URLSearchParams({
       nombre: archivo.name, glosa: glosa, espanol: $("g-espanol").value,
       notas: $("n-anotar").value, correcto: $("c-anotar").value,
-      espejado: $("e-anotar").checked ? 1 : 0 }), { method: "POST", body: archivo });
+      espejado: espejado ? 1 : 0 }), { method: "POST", body: archivo });
     clearInterval(reloj);
+    grabadoAnotar = null;
     $("p-anotar").hidden = false;
     $("p-anotar").textContent = d.lectura.texto;
     estado("s-anotar", "Guardada «" + d.glosa + "» (" + d.estado + "). " +
                        d.videos + " video(s) en esa palabra.");
+    mostrarAvisos("a-anotar", d.lectura.avisos);
     cargarVocabulario();
     cargarCorpus();
   } catch (e) {

@@ -13,6 +13,7 @@ import io
 import json
 import mimetypes
 import os
+import re
 import socket
 import ssl
 import tempfile
@@ -64,6 +65,31 @@ def leer_linea(texto, etiqueta):
     return ""
 
 
+def avisos_de_lectura(texto):
+    """Por que la lectura puede quedar incompleta, dicho para el anotador."""
+    if "No se detecto ninguna mano" in texto:
+        return ["No se vio ninguna mano. Revisa que la seña entre completa en "
+                "el cuadro y que haya buena luz."]
+    avisos = []
+    ubicaciones = re.findall(r"^\s+locacion\s*:\s*(\S+)\s*$", texto, re.M)
+    if ubicaciones and all(ubicacion == "?" for ubicacion in ubicaciones):
+        avisos.append("No se distingue el tronco, asi que la ubicacion de la "
+                      "mano no se puede leer. Graba de la cintura hacia "
+                      "arriba, con los hombros y la cadera a la vista.")
+    vistos = re.search(r"Manos detectadas:\s*(.+)", texto)
+    total = re.search(r"(\d+) cuadros,\s*[\d.]+ fps", texto)
+    if vistos and total:
+        con_mano = sum(int(n) for n in
+                       re.findall(r"\((\d+) cuadros\)", vistos.group(1)))
+        cuadros = int(total.group(1))
+        if cuadros and min(con_mano, cuadros) / cuadros < 0.8:
+            avisos.append("La mano se sale del encuadre: se vio en %d de %d "
+                          "cuadros. Mantenla entera dentro del recuadro "
+                          "durante toda la sena."
+                          % (min(con_mano, cuadros), cuadros))
+    return avisos
+
+
 def analizar(ruta, espejado, nombre="video"):
     """Corre el motor y devuelve su lectura como datos, no como impresion."""
     salida = io.StringIO()
@@ -74,7 +100,8 @@ def analizar(ruta, espejado, nombre="video"):
     texto = salida.getvalue().replace("Video: " + ruta, "Video: " + nombre, 1)
     return {"texto": texto,
             "esquema": leer_linea(texto, "esquema articulatorio"),
-            "estructura": leer_linea(texto, "estructura segmental")}
+            "estructura": leer_linea(texto, "estructura segmental"),
+            "avisos": avisos_de_lectura(texto)}
 
 
 def ip_local():
