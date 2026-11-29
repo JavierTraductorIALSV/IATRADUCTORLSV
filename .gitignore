@@ -6,5 +6,6 @@ cuadros_demo/
 certs/
 datos/corpus/
 datos/cm_usuario.json
+datos/cm_fotos/
 
 datos/plantillas.json

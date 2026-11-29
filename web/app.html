@@ -74,6 +74,21 @@ footer details{font-size:.82em;color:#999}
 footer summary{cursor:pointer;color:#7fe}
 footer ol{margin:10px 0 0;padding-left:20px;line-height:1.65}
 footer a{color:#7fe}
+.galeria-cm{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;max-height:52vh;overflow:auto;margin-top:10px;padding-right:4px}
+.cm-carta{background:#1b1b1b;border:1px solid #2a2a2a;border-radius:10px;padding:6px;color:#ddd;font:inherit;text-align:center;cursor:pointer}
+.cm-carta:hover{border-color:#2a7}
+.cm-carta.activa{border-color:#2ec6cf;box-shadow:0 0 0 1px #2ec6cf inset}
+.cm-carta img,.cm-sin-foto{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:7px;background:#000}
+.cm-sin-foto{display:flex;align-items:center;justify-content:center;font-size:.68em;color:#777}
+.cm-carta b{display:block;font-size:.8em;margin-top:5px;color:#eee}
+.cm-carta span{display:block;font-size:.68em;color:#8a8a8a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.detalle-cm{display:flex;gap:12px;margin-top:10px;background:#141d1b;border:1px solid #1f3a34;border-radius:10px;padding:10px;align-items:center}
+.detalle-cm[hidden]{display:none}
+.detalle-cm img{width:46%;max-height:34vh;object-fit:contain;border-radius:8px;background:#000}
+.detalle-cm img[hidden]{display:none}
+.cm-titulo{margin:0;font-weight:700;color:#dff}
+.cm-etiqueta{margin:4px 0 0;font-size:.9em;color:#8fd0e8;font-family:ui-monospace,monospace}
+.cm-ejemplo{margin:4px 0 0;font-size:.82em;color:#999}
 </style>
 </head>
 <body>
@@ -155,6 +170,26 @@ footer a{color:#7fe}
       <button id="b-cm" class="accion sec">Registrar CM</button>
       <p id="s-cm" class="estado"></p>
       <div class="tabla-caja"><table id="t-cm"></table></div>
+    </details>
+
+    <details class="caja" id="caja-catalogo-cm">
+      <summary><h2>Catálogo visual de las CM (1 a 114)</h2></summary>
+      <p class="nota">Cada configuración manual con su animación, en el orden
+      del catálogo de Oviedo. Toca una para verla en grande, con su etiqueta y
+      una seña que la usa.</p>
+      <label for="f-cm">Buscar</label>
+      <input id="f-cm" type="text" inputmode="search"
+             placeholder="número, etiqueta o ejemplo: 14, CUIDAR">
+      <div id="detalle-cm" class="detalle-cm" hidden>
+        <img id="foto-cm" alt="Configuración manual">
+        <div>
+          <p class="cm-titulo" id="cm-titulo"></p>
+          <p class="cm-etiqueta" id="cm-etiqueta"></p>
+          <p class="cm-ejemplo" id="cm-ejemplo"></p>
+        </div>
+      </div>
+      <div id="galeria-cm" class="galeria-cm"></div>
+      <p id="s-catalogo-cm" class="estado"></p>
     </details>
   </section>
 
@@ -583,6 +618,86 @@ $("b-cm").onclick = async () => {
     $("b-cm").disabled = false;
   }
 };
+
+// ---- catalogo visual de las CM (1 a 114) ----
+let catalogoCM = null;
+
+function pintarGaleriaCM() {
+  const filtro = $("f-cm").value.trim().toLowerCase();
+  const galeria = $("galeria-cm");
+  galeria.replaceChildren();
+  (catalogoCM || []).forEach(cm => {
+    const texto = (cm.n + " " + cm.etiqueta + " " + cm.glosa).toLowerCase();
+    if (filtro && !texto.includes(filtro)) return;
+    const carta = document.createElement("button");
+    carta.type = "button";
+    carta.className = "cm-carta";
+    if (cm.foto) {
+      const imagen = document.createElement("img");
+      imagen.loading = "lazy";
+      imagen.src = "/cm-foto?n=" + cm.n;
+      imagen.alt = "CM " + cm.n;
+      carta.appendChild(imagen);
+    } else {
+      const hueco = document.createElement("div");
+      hueco.className = "cm-sin-foto";
+      hueco.textContent = "sin imagen";
+      carta.appendChild(hueco);
+    }
+    const numero = document.createElement("b");
+    numero.textContent = "CM " + cm.n;
+    carta.appendChild(numero);
+    const glosa = document.createElement("span");
+    glosa.textContent = cm.glosa;
+    carta.appendChild(glosa);
+    carta.onclick = () => mostrarCM(cm, carta);
+    galeria.appendChild(carta);
+  });
+  if (!galeria.children.length) {
+    const vacio = document.createElement("p");
+    vacio.className = "nota";
+    vacio.textContent = "Ninguna CM coincide con la búsqueda.";
+    galeria.appendChild(vacio);
+  }
+}
+
+function mostrarCM(cm, carta) {
+  document.querySelectorAll("#galeria-cm .cm-carta").forEach(c =>
+    c.classList.toggle("activa", c === carta));
+  const detalle = $("detalle-cm");
+  detalle.hidden = false;
+  const foto = $("foto-cm");
+  if (cm.foto) {
+    foto.src = "/cm-foto?n=" + cm.n;
+    foto.hidden = false;
+  } else {
+    foto.removeAttribute("src");
+    foto.hidden = true;
+  }
+  $("cm-titulo").textContent = "CM " + cm.n;
+  $("cm-etiqueta").textContent = cm.etiqueta;
+  $("cm-ejemplo").textContent = cm.glosa
+    ? "La usa, por ejemplo: " + cm.glosa : "";
+}
+
+async function cargarCatalogoCM() {
+  if (catalogoCM) return;
+  try {
+    const d = await pedir("/cm-catalogo");
+    catalogoCM = d.configuraciones;
+    pintarGaleriaCM();
+    estado("s-catalogo-cm", d.fotos + " de " + d.configuraciones.length +
+           " CM tienen animación; las demás quedan con su etiqueta.");
+  } catch (e) {
+    estado("s-catalogo-cm", "No se pudo cargar el catálogo: " + e.message,
+           "aviso");
+  }
+}
+
+$("f-cm").oninput = pintarGaleriaCM;
+$("caja-catalogo-cm").addEventListener("toggle", () => {
+  if ($("caja-catalogo-cm").open) cargarCatalogoCM();
+});
 
 // ---- pestana 2: anotacion ----
 async function cargarVocabulario() {

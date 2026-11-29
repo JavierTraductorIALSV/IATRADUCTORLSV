@@ -42,6 +42,8 @@ CLAVE = os.path.join(AQUI, "certs", "servidor-clave.pem")
 CA_PUBLICA = os.path.join(AQUI, "certs", "ca.crt")
 EXTENSIONES_CERT = os.path.join(AQUI, "certs", "servidor.ext")
 PAGINA = os.path.join(AQUI, "web", "app.html")
+CATALOGO_CM = os.path.join(AQUI, "datos", "oviedo_cm_114.json")
+FOTOS_CM = os.path.join(AQUI, "datos", "cm_fotos")
 
 # archivos que hacen instalable la app en el celular (PWA)
 ESTATICOS = {
@@ -183,6 +185,12 @@ class Manejador(BaseHTTPRequestHandler):
                                  "glosas": sorted({p["glosa"]
                                                    for p in plantillas})})
             return
+        if partes.path == "/cm-catalogo":
+            self.catalogo_cm()
+            return
+        if partes.path == "/cm-foto":
+            self.foto_cm(parse_qs(partes.query))
+            return
         if partes.path == "/referencia":
             ruta = corpus.ruta_referencia(
                 parse_qs(partes.query).get("id", [""])[0])
@@ -195,6 +203,46 @@ class Manejador(BaseHTTPRequestHandler):
                                or "application/octet-stream")
             return
         self.responder_json({"error": "no existe"}, 404)
+
+    def ruta_foto_cm(self, numero):
+        if not isinstance(numero, int) or not 1 <= numero <= 999:
+            return None
+        for extension in (".gif", ".jpg", ".jpeg", ".png"):
+            ruta = os.path.join(FOTOS_CM, "%d%s" % (numero, extension))
+            if os.path.isfile(ruta):
+                return ruta
+        return None
+
+    def catalogo_cm(self):
+        with open(CATALOGO_CM, encoding="utf-8") as archivo:
+            bruto = json.load(archivo)
+        filas = [{"n": cm["n"], "etiqueta": cm["etiqueta"],
+                  "glosa": cm["glosa"],
+                  "foto": self.ruta_foto_cm(cm["n"]) is not None}
+                 for cm in bruto["configuraciones"]]
+        self.responder_json({"configuraciones": filas,
+                             "fotos": sum(1 for fila in filas if fila["foto"])})
+
+    def foto_cm(self, parametros):
+        crudo = parametros.get("n", [""])[0]
+        if not crudo.isdigit():
+            self.responder_json({"error": "numero de CM invalido"}, 400)
+            return
+        ruta = self.ruta_foto_cm(int(crudo))
+        if not ruta:
+            self.responder_json({"error": "esa CM no tiene imagen"}, 404)
+            return
+        with open(ruta, "rb") as archivo:
+            cuerpo = archivo.read()
+        # las imagenes no cambian: el telefono puede guardarlas un dia
+        self.send_response(200)
+        self.send_header("Content-Type",
+                         mimetypes.guess_type(ruta.lower())[0]
+                         or "application/octet-stream")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(cuerpo)
 
     def do_POST(self):
         partes = urlparse(self.path)
