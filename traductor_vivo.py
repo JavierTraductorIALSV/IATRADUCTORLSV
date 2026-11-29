@@ -20,11 +20,12 @@ import reconocedor_senas as reconocedor
 
 UMBRAL_MOVIMIENTO = 0.30  # palmas recorridas en la ventana para llamarlo movimiento
 VENTANA_MOV = 0.45        # segundos de la ventana
-PAUSA_FIN = 1.80          # quietud larga con la mano a la vista
+PAUSA_FIN = 0.70          # quietud con la mano a la vista
 DURACION_MIN = 0.40       # una seña no dura menos que esto
 DURACION_MAX = 6.0        # BUENOS DIAS sola ya dura 4.3 s de movimiento
 PRECARGA = 0.30           # cuadros que se guardan antes del primer movimiento
-SIN_MANOS_FIN = 1.60      # un parpadeo del detector no parte una sena compuesta
+SIN_MANOS_FIN = 0.60      # se baja la mano y sale el subtitulo; las senas
+                          # compuestas ya van partidas en dos plantillas
 PAUSA_FRASE = 5.0         # quietud que separa una oracion de la siguiente
 MAX_GLOSAS = 12           # senas que se guardan para armar la oracion
 
@@ -119,7 +120,7 @@ class Segmentador:
                 cerrar = t - self.ultimo_mov >= PAUSA_FIN
             elif self.ultima_mano is not None:
                 # una mano que se apoya o pasa detras del cuerpo desaparece
-                # unos cuadros; cerrar enseguida partiria la sena en dos
+                # unos cuadros; la espera corta no debe partir la sena
                 cerrar = t - self.ultima_mano >= SIN_MANOS_FIN
             if (cerrar
                     or t - self.segmento[0][0] > DURACION_MAX + 1.0):
