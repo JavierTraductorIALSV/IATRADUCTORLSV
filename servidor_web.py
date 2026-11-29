@@ -275,6 +275,8 @@ class Manejador(BaseHTTPRequestHandler):
                 self.crear_cm(parse_qs(partes.query))
             elif partes.path == "/cm-borrar":
                 self.borrar_cm(parse_qs(partes.query))
+            elif partes.path == "/cm-ejemplo":
+                self.cambiar_ejemplo_cm(parse_qs(partes.query))
             elif partes.path == "/vivo":
                 self.vivo(parse_qs(partes.query))
             elif partes.path == "/puntos":
@@ -413,6 +415,13 @@ class Manejador(BaseHTTPRequestHandler):
         if not borrada:
             raise ErrorCliente(404, "esa CM no esta registrada")
         self.responder_json({"borrada": True})
+
+    def cambiar_ejemplo_cm(self, parametros):
+        with OCUPADO:
+            entrada = almacen_cm.cambiar_ejemplo(
+                parametros.get("n", [""])[0],
+                parametros.get("glosa", [""])[0])
+        self.responder_json({"cm": entrada})
 
     def vivo(self, parametros):
         largo = int(self.headers.get("Content-Length") or 0)

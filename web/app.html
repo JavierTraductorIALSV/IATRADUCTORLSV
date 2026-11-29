@@ -195,10 +195,22 @@ footer a{color:var(--iaet-claro)}
         <img id="foto-cm" alt="Configuración manual">
         <div>
           <p class="cm-titulo" id="cm-titulo"></p>
-          <p class="cm-etiqueta" id="cm-etiqueta"></p>
+          <p class="cm-etiqueta" id="cm-etiqueta-detalle"></p>
           <p class="cm-ejemplo" id="cm-ejemplo"></p>
         </div>
       </div>
+      <div id="editor-cm" class="fila" hidden>
+        <div>
+          <label for="e-cm">Ejemplo de la CM <span id="e-cm-n"></span></label>
+          <input id="e-cm" type="text" autocomplete="off"
+                 placeholder="MARTES, CUIDAR...">
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button id="b-e-cm" class="accion sec">Guardar ejemplo</button>
+        </div>
+      </div>
+      <p id="s-cm-ejemplo" class="estado"></p>
       <div id="galeria-cm" class="galeria-cm"></div>
       <p id="s-catalogo-cm" class="estado"></p>
     </details>
@@ -711,6 +723,8 @@ $("b-cm").onclick = async () => {
 
 // ---- catalogo visual de las CM (1 a 114) ----
 let catalogoCM = null;
+let cmActual = null;
+let cmCarta = null;
 
 function pintarGaleriaCM() {
   const filtro = $("f-cm").value.trim().toLowerCase();
@@ -752,6 +766,8 @@ function pintarGaleriaCM() {
 }
 
 function mostrarCM(cm, carta) {
+  cmActual = cm;
+  cmCarta = carta;
   document.querySelectorAll("#galeria-cm .cm-carta").forEach(c =>
     c.classList.toggle("activa", c === carta));
   const detalle = $("detalle-cm");
@@ -765,10 +781,40 @@ function mostrarCM(cm, carta) {
     foto.hidden = true;
   }
   $("cm-titulo").textContent = "CM " + cm.n;
-  $("cm-etiqueta").textContent = cm.etiqueta;
+  $("cm-etiqueta-detalle").textContent = cm.etiqueta;
   $("cm-ejemplo").textContent = cm.glosa
     ? "La usa, por ejemplo: " + cm.glosa : "";
+  $("editor-cm").hidden = false;
+  $("e-cm-n").textContent = "CM " + cm.n;
+  $("e-cm").value = cm.glosa || "";
+  $("s-cm-ejemplo").textContent = "";
+  $("s-cm-ejemplo").className = "estado";
 }
+
+$("b-e-cm").onclick = async () => {
+  if (!cmActual) return;
+  $("b-e-cm").disabled = true;
+  try {
+    const d = await pedir("/cm-ejemplo?" + new URLSearchParams({
+      n: cmActual.n, glosa: $("e-cm").value }), { method: "POST" });
+    cmActual.glosa = d.cm.glosa;
+    const fila = (catalogoCM || []).find(c => c.n === d.cm.n);
+    if (fila) fila.glosa = d.cm.glosa;
+    if (cmCarta) {
+      const span = cmCarta.querySelector("span");
+      if (span) span.textContent = d.cm.glosa;
+    }
+    $("cm-ejemplo").textContent = d.cm.glosa
+      ? "La usa, por ejemplo: " + d.cm.glosa : "";
+    estado("s-cm-ejemplo", d.cm.glosa
+      ? "Ejemplo de la CM " + d.cm.n + " guardado; las próximas lecturas ya lo usan."
+      : "Ejemplo de la CM " + d.cm.n + " borrado.");
+  } catch (e) {
+    estado("s-cm-ejemplo", "No se pudo guardar: " + e.message, "aviso");
+  } finally {
+    $("b-e-cm").disabled = false;
+  }
+};
 
 async function cargarCatalogoCM() {
   if (catalogoCM) return;
