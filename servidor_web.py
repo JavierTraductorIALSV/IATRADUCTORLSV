@@ -53,6 +53,9 @@ ESTATICOS = {
                "text/javascript; charset=utf-8"),
     "/icono-192.png": (os.path.join(AQUI, "web", "icono-192.png"), "image/png"),
     "/icono-512.png": (os.path.join(AQUI, "web", "icono-512.png"), "image/png"),
+    "/icono-1024.png": (os.path.join(AQUI, "web", "icono-1024.png"), "image/png"),
+    "/apple-touch-icon.png": (os.path.join(AQUI, "web", "apple-touch-icon.png"),
+                              "image/png"),
     "/iaet.png": (os.path.join(AQUI, "web", "iaet.png"), "image/png"),
     "/ca.crt": (CA_PUBLICA, "application/x-x509-ca-cert"),
 }

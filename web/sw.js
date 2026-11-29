@@ -1,8 +1,9 @@
 // Cachea solo la pantalla de la app.  Las llamadas al motor (/leer, /anotar,
 // /corpus...) siempre van a la red: una transcripcion vieja seria peor que un
 // error, porque el PC es quien lee.
-const CACHE = "senasve-v2";
-const CAPARAZON = ["/", "/manifest.json", "/icono-192.png", "/icono-512.png"];
+const CACHE = "senasve-v3";
+const CAPARAZON = ["/", "/manifest.json", "/icono-192.png", "/icono-512.png",
+                   "/icono-1024.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", evento => {
   evento.waitUntil(

@@ -12,6 +12,7 @@
   "theme_color": "#0b2221",
   "icons": [
     { "src": "/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icono-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
   ]
 }
