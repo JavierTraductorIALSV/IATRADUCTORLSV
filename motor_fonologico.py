@@ -177,6 +177,19 @@ def cargar_catalogo(ruta=RUTA_CATALOGO):
         rasgos.update(n=fila["n"], etiqueta=normalizar_etiqueta(fila["etiqueta"]),
                       glosa=fila["glosa"])
         catalogo.append(rasgos)
+    # las CM que el usuario numera a su manera se suman al catalogo base
+    propias = os.path.join(AQUI, "datos", "cm_usuario.json")
+    if os.path.isfile(propias):
+        with open(propias, encoding="utf-8") as f:
+            for fila in json.load(f).get("configuraciones", []):
+                try:
+                    rasgos = parsear_etiqueta(fila["etiqueta"])
+                except (ValueError, IndexError, KeyError):
+                    continue
+                rasgos.update(n=fila.get("n"),
+                              etiqueta=normalizar_etiqueta(fila["etiqueta"]),
+                              glosa=fila.get("glosa") or "", propia=True)
+                catalogo.append(rasgos)
     # se canonicalizan porque la comparacion es contra lo que produce pintar_etiqueta
     pasivas = [pintar_etiqueta(parsear_etiqueta(e))
                for e in bruto["mano_pasiva_permitidas"]]
@@ -228,7 +241,7 @@ def cotejar(observado, catalogo, top=3):
                 mal += peso
         total = sum(p for r, p in _PESOS.items() if cm.get(r) is not None)
         puntajes.append((max(0.0, 1.0 - mal / max(total, 1e-9)), cm))
-    puntajes.sort(key=lambda t: -t[0])
+    puntajes.sort(key=lambda t: (-t[0], 0 if t[1].get("propia") else 1))
     return puntajes[:top]
 
 

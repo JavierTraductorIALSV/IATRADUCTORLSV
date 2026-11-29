@@ -57,6 +57,10 @@ tbody tr:hover{background:#202020}
 .camara .marco{position:absolute;inset:7% 6%;border:2px dashed rgba(255,255,255,.5);border-radius:14px;pointer-events:none}
 .camara .marco span{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;font-size:.72em;color:#e8e8e8;text-shadow:0 1px 4px #000}
 .camara .cuenta{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:700;font-size:1.05em;color:#fff;text-shadow:0 1px 4px #000}
+.vista{width:100%;margin-top:10px;border-radius:8px;background:#000;max-height:60vh}
+details.caja summary{cursor:pointer;color:#7fe}
+details.caja summary h2{display:inline;font-size:.95em}
+button.chip{border:0;cursor:pointer;font:inherit;font-size:.78em}
 .leyenda{font-size:.85em;color:#999;line-height:1.5}
 .leyenda li{margin:4px 0}
 footer{padding:16px;max-width:780px;margin:0 auto;border-top:1px solid #232323}
@@ -118,6 +122,34 @@ footer a{color:#7fe}
       <p id="a-leer" class="aviso" hidden></p>
       <pre id="p-leer" hidden></pre>
     </div>
+
+    <details class="caja" id="caja-cm">
+      <summary><h2>Configuraciones manuales (CM) con mi número</h2></summary>
+      <p class="nota">Si la lectura nombra una CM que tú numeras distinto,
+      regístrala aquí con el número que tú indiques: desde ese momento aparece
+      primero en los candidatos. La etiqueta se copia de la lectura, en la
+      línea «configuracion manual». Los números 1 a 114 ya existen en el
+      catálogo de Oviedo; usa del 115 en adelante para no confundir.</p>
+      <div class="fila">
+        <div>
+          <label for="cm-n">Mi número</label>
+          <input id="cm-n" type="text" inputmode="numeric" placeholder="115">
+        </div>
+        <div>
+          <label for="cm-etiqueta">Etiqueta (notación de Oviedo)</label>
+          <input id="cm-etiqueta" type="text" list="etiquetas-cm"
+                 autocomplete="off" placeholder="4+/a+">
+          <datalist id="etiquetas-cm"></datalist>
+        </div>
+        <div>
+          <label for="cm-glosa">Nombre</label>
+          <input id="cm-glosa" type="text" placeholder="AVION, MI CM...">
+        </div>
+      </div>
+      <button id="b-cm" class="accion sec">Registrar CM</button>
+      <p id="s-cm" class="estado"></p>
+      <div class="tabla-caja"><table id="t-cm"></table></div>
+    </details>
   </section>
 
   <!-- 2. ANOTACION DE SENAS -->
@@ -179,6 +211,7 @@ footer a{color:#7fe}
           Una sola seña por grabación.</span></div>
         <div class="cuenta" id="cuenta-anotar"></div>
       </div>
+      <video id="vista-anotar" class="vista" controls playsinline hidden></video>
       <label for="c-anotar">¿La lectura automática describe bien la seña?</label>
       <select id="c-anotar">
         <option value="si">Sí, es correcta</option>
@@ -422,6 +455,7 @@ async function leerVideo(archivo, espejado) {
     $("p-leer").textContent = d.texto;
     estado("s-leer", "Listo en " + d.segundos + " s. Estructura: " + d.estructura);
     mostrarAvisos("a-leer", d.avisos);
+    recordarEtiquetas(d.texto);
   } catch (e) {
     clearInterval(reloj);
     estado("s-leer", "No se pudo leer: " + e.message, "aviso");
@@ -447,6 +481,82 @@ const camaraLeer = grabadora({
 });
 $("b-cam-leer").onclick = camaraLeer.abrir;
 $("b-fin-leer").onclick = camaraLeer.parar;
+
+// ---- configuraciones manuales (CM) con numeracion propia ----
+function recordarEtiquetas(texto) {
+  const encontradas = [...texto.matchAll(/configuracion manual\s*:\s*(\S+)/g)]
+    .map(m => m[1]);
+  const lista = $("etiquetas-cm");
+  lista.replaceChildren();
+  [...new Set(encontradas)].forEach(etiqueta => {
+    const opcion = document.createElement("option");
+    opcion.value = etiqueta;
+    lista.appendChild(opcion);
+  });
+  if (!$("cm-etiqueta").value && encontradas.length) {
+    $("cm-etiqueta").value = encontradas[0];
+  }
+}
+
+async function cargarCM() {
+  try {
+    const d = await pedir("/cm");
+    const tabla = $("t-cm");
+    tabla.replaceChildren();
+    const cab = tabla.insertRow();
+    ["número", "etiqueta", "nombre", ""].forEach(t => {
+      const th = document.createElement("th");
+      th.textContent = t;
+      cab.appendChild(th);
+    });
+    d.configuraciones.forEach(cm => {
+      const fila = tabla.insertRow();
+      [String(cm.n), cm.etiqueta, cm.glosa || "—"].forEach(v => {
+        fila.insertCell().textContent = v;
+      });
+      const celda = fila.insertCell();
+      const borrar = document.createElement("button");
+      borrar.className = "chip";
+      borrar.textContent = "borrar";
+      borrar.onclick = async () => {
+        try {
+          await pedir("/cm-borrar?n=" + cm.n, { method: "POST" });
+          cargarCM();
+        } catch (e) {
+          estado("s-cm", "No se pudo borrar: " + e.message, "aviso");
+        }
+      };
+      celda.appendChild(borrar);
+    });
+    if (!d.configuraciones.length) {
+      const fila = tabla.insertRow();
+      const celda = fila.insertCell();
+      celda.colSpan = 4;
+      celda.textContent = "Todavía no hay CM registradas con tu número.";
+    }
+  } catch (e) {
+    estado("s-cm", "No se pudo cargar el catálogo: " + e.message, "aviso");
+  }
+}
+
+$("b-cm").onclick = async () => {
+  $("b-cm").disabled = true;
+  try {
+    const d = await pedir("/cm?" + new URLSearchParams({
+      n: $("cm-n").value, etiqueta: $("cm-etiqueta").value,
+      glosa: $("cm-glosa").value }), { method: "POST" });
+    estado("s-cm", "CM #" + d.cm.n + (d.nuevo ? " registrada: " : " actualizada: ") +
+      d.cm.etiqueta + (d.cm.glosa ? " · " + d.cm.glosa : "") +
+      ". Ya aparece en las próximas lecturas.");
+    $("cm-n").value = "";
+    $("cm-glosa").value = "";
+    cargarCM();
+  } catch (e) {
+    estado("s-cm", "No se pudo registrar: " + e.message, "aviso");
+  } finally {
+    $("b-cm").disabled = false;
+  }
+};
 
 // ---- pestana 2: anotacion ----
 async function cargarVocabulario() {
@@ -512,9 +622,21 @@ async function cargarCorpus() {
 }
 
 let grabadoAnotar = null;
+let urlVista = null;
+
+function mostrarVista(archivo) {
+  const vista = $("vista-anotar");
+  if (urlVista) URL.revokeObjectURL(urlVista);
+  urlVista = URL.createObjectURL(archivo);
+  vista.src = urlVista;
+  vista.hidden = false;
+  vista.play().catch(() => {});
+}
+
 $("f-anotar").onchange = () => {
   grabadoAnotar = null;
   mostrarAvisos("a-anotar", []);
+  if ($("f-anotar").files[0]) mostrarVista($("f-anotar").files[0]);
 };
 
 const camaraAnotar = grabadora({
@@ -523,6 +645,7 @@ const camaraAnotar = grabadora({
   camara: $("cam-anotar"), estadoId: "s-anotar",
   alTerminar: (archivo) => {
     grabadoAnotar = archivo;
+    mostrarVista(archivo);
     estado("s-anotar", "Grabación lista (" +
       (archivo.size / 1048576).toFixed(1) + " MB). Escribe la palabra y toca " +
       "Guardar anotación.");
@@ -581,6 +704,7 @@ $("b-anotar").onclick = async () => {
   }
 };
 // ---- instalar como app en el celular ----
+cargarCM();
 let promptInstalar = null;
 const botonInstalar = $("b-instalar");
 

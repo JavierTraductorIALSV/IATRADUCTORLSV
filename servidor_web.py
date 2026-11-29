@@ -23,6 +23,7 @@ from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import almacen_cm
 import almacen_corpus as corpus
 import motor_fonologico as motor
 
@@ -165,6 +166,10 @@ class Manejador(BaseHTTPRequestHandler):
         if partes.path == "/corpus":
             self.responder_json({"senas": corpus.listado()})
             return
+        if partes.path == "/cm":
+            self.responder_json({"configuraciones": almacen_cm.listar(),
+                                 "base": 114})
+            return
         if partes.path == "/referencia":
             ruta = corpus.ruta_referencia(
                 parse_qs(partes.query).get("id", [""])[0])
@@ -187,6 +192,10 @@ class Manejador(BaseHTTPRequestHandler):
                 self.anotar(parse_qs(partes.query))
             elif partes.path == "/glosa":
                 self.crear_glosa(parse_qs(partes.query))
+            elif partes.path == "/cm":
+                self.crear_cm(parse_qs(partes.query))
+            elif partes.path == "/cm-borrar":
+                self.borrar_cm(parse_qs(partes.query))
             else:
                 raise ErrorCliente(404, "no existe")
         except ErrorCliente as error:
@@ -260,6 +269,21 @@ class Manejador(BaseHTTPRequestHandler):
                 notas=parametros.get("notas", [""])[0])
         self.responder_json({"glosa": sena["glosa"], "estado": sena["estado"],
                              "espanol": sena["espanol"], "nuevo": nuevo})
+
+    def crear_cm(self, parametros):
+        with OCUPADO:
+            entrada, nuevo = almacen_cm.registrar(
+                parametros.get("n", [""])[0],
+                parametros.get("etiqueta", [""])[0],
+                parametros.get("glosa", [""])[0])
+        self.responder_json({"cm": entrada, "nuevo": nuevo})
+
+    def borrar_cm(self, parametros):
+        with OCUPADO:
+            borrada = almacen_cm.borrar(parametros.get("n", [""])[0])
+        if not borrada:
+            raise ErrorCliente(404, "esa CM no esta registrada")
+        self.responder_json({"borrada": True})
 
 
 def main():
