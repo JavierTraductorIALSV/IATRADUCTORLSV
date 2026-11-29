@@ -319,6 +319,7 @@ footer a{color:var(--iaet-claro)}
         <p class="sub-grande" id="sub-vivo">—</p>
         <p class="sub-chico" id="glosa-vivo"></p>
         <p class="frase" id="frase-vivo"></p>
+        <p class="sub-chico" id="emocion-vivo"></p>
       </div>
       <p id="s-vivo" class="estado"></p>
       <p class="nota">Señas que reconoce: <span id="n-plantillas-vivo">…</span></p>
@@ -910,6 +911,11 @@ const MENSAJES_VIVO = {
   leyendo: "Leyendo la seña...",
 };
 
+const NOMBRES_EMOCION = {
+  alegre: "alegre", enojo: "molesta", triste: "triste",
+  sorpresa: "sorprendida", neutro: "neutra",
+};
+
 let vivo = null;
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -1009,6 +1015,10 @@ function mostrarVivo(d) {
   const glosas = d.glosas || [];
   $("frase-vivo").textContent =
     glosas.length > 1 ? "señas: " + glosas.join(" · ") : "";
+  const cara = d.emocion || {};
+  const nombre = NOMBRES_EMOCION[cara.emocion];
+  $("emocion-vivo").textContent = nombre
+    ? "cara: " + nombre + (cara.pregunta ? " · pregunta" : "") : "";
   estado("s-vivo", MENSAJES_VIVO[d.estado] || "",
          d.estado === "sin_manos" ? "aviso" : "estado");
 }
@@ -1043,6 +1053,7 @@ function encenderVivo() {
     $("sub-vivo").textContent = "—";
     $("glosa-vivo").textContent = "";
     $("frase-vivo").textContent = "";
+    $("emocion-vivo").textContent = "";
     $("b-apagar-vivo").hidden = false;
     cargarPlantillas();
     return video.play();

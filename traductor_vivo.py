@@ -13,6 +13,7 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 
+import emociones
 import gramatica
 import motor_fonologico as motor
 import reconocedor_senas as reconocedor
@@ -184,11 +185,18 @@ class TraductorVivo:
         self.ultima_glosa = None
         self.glosas = []
         self.ultima_sena_t = 0.0
+        self.cara = emociones.LectorEmociones()
+        self.emocion = {"emocion": "sin_cara", "pregunta": False,
+                        "fuerza": 0.0}
+        self.contador = 0
 
     def cerrar(self):
         if self.detector is not None:
             self.detector.close()
             self.detector = None
+        if getattr(self, "cara", None) is not None:
+            self.cara.cerrar()
+            self.cara = None
 
     def _detectar(self, rgb, t, ancho, alto):
         ms = int(round(t * 1000))
@@ -213,6 +221,10 @@ class TraductorVivo:
         return manos
 
     def cuadro(self, rgb, t, ancho, alto):
+        self.contador += 1
+        if self.contador % 2:      # la cara se lee un cuadro de cada dos
+            lectura = self.cara.analizar(rgb, t)
+            self.emocion = lectura
         if self.glosas and t - self.ultima_sena_t > PAUSA_FRASE:
             self.glosas = []
         manos = self._detectar(rgb, t, ancho, alto)
@@ -232,9 +244,11 @@ class TraductorVivo:
                 self.glosas = self.glosas[-MAX_GLOSAS:]
                 self.ultima_sena_t = t
                 if len(self.glosas) >= 2:
-                    frase = gramatica.armar(self.glosas)
+                    frase = gramatica.armar(
+                        self.glosas, pregunta=self.emocion.get("pregunta", False))
         return {"estado": self.cortador.estado(t, manos), "sena": sena,
                 "frase": frase, "glosas": list(self.glosas),
+                "emocion": self.emocion,
                 "manos": [np.round(pts[:, :2] / np.array([ancho, alto]), 4).tolist()
                           for pts in manos.values()]}
 
