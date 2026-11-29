@@ -310,7 +310,7 @@ class Manejador(BaseHTTPRequestHandler):
         with OCUPADO:
             ident, ruta = corpus.guardar_video(contenido, extension)
         try:
-            lectura, registros, _fps = analizar(ruta, espejado, nombre)
+            lectura, _registros, _fps = analizar(ruta, espejado, nombre)
             with OCUPADO:
                 sena = corpus.anotar(
                     glosa, {"id": ident, "ruta": ruta}, lectura,
@@ -322,10 +322,15 @@ class Manejador(BaseHTTPRequestHandler):
             os.remove(ruta)     # si no se pudo anotar, el video huerfano sobra
             raise
         if parametros.get("correcto", ["si"])[0] != "no":
-            # la misma lectura deja la plantilla para el traductor en vivo
+            # la misma lectura deja la plantilla para el traductor en vivo;
+            # las manos se leen sin el filtro de reposo del motor para que la
+            # plantilla vea exactamente lo que vera la camara
             try:
+                with OCUPADO, redirect_stdout(io.StringIO()):
+                    plantilla, _ = motor.leer_cuadros(ruta, 1, 0, True, True,
+                                                      0.5, False)
                 reconocedor_senas.guardar(ident, sena["glosa"],
-                                          sena.get("espanol", ""), registros)
+                                          sena.get("espanol", ""), plantilla)
             except Exception as error:
                 print("  aviso: «%s» quedo anotada pero sin plantilla en vivo: %r"
                       % (sena["glosa"], error))

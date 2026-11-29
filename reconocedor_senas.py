@@ -52,26 +52,32 @@ def _rellenar(puntos, visto):
     return relleno
 
 
-def fila_de_manos(manos, inicio, detectada):
+def fila_de_manos(manos, inicio, detectada, presentes=None):
     """manos: {"Left": puntos(21,3), "Right": puntos(21,3)} en pixeles.
 
     Deja cada mano relativa a su muneca y al tamano de la palma (invariante a
     la distancia y al encuadre), mas el desplazamiento de la muneca desde el
     primer cuadro de la secuencia (para que cuente el movimiento).
+
+    ``presentes`` dice que manos se vieron de verdad en este cuadro: las que
+    no, solo llevan puntos interpolados para que la forma no salte, pero su
+    bandera queda en cero y el comparador no las cuenta.
     """
     fila = np.zeros(MANO * 2 + 1, dtype=np.float32)
     for lado, pts in manos.items():
         pts = np.asarray(pts, dtype=float)[:, :2]
         if pts.shape[0] < 21:
             continue
+        presente = True if presentes is None else bool(presentes.get(lado))
         palma = float(np.linalg.norm(pts[0] - pts[9])) or 1e-6
         base = pts[0].copy()
         k = 0 if lado in ("Left", "A") else MANO
         fila[k:k + 42] = ((pts - base) / palma).reshape(-1)
-        if lado not in inicio:
+        if lado not in inicio and presente:
             inicio[lado] = base
-        fila[k + 42:k + 44] = (base - inicio[lado]) / palma
-        fila[k + 44] = 1.0
+        if lado in inicio:
+            fila[k + 42:k + 44] = (base - inicio[lado]) / palma
+        fila[k + 44] = 1.0 if presente else 0.0
     fila[COL_DETECTADA] = 1.0 if detectada else 0.0
     return fila
 
@@ -104,6 +110,16 @@ def emparejar(manos, previas):
     return resultado
 
 
+def _cerca(visto, margen=2):
+    """Marca como presente los cuadros pegados a una deteccion: el detector
+    parpadea un cuadro y eso no debe contar como que la mano desaparecio."""
+    salida = visto.copy()
+    for paso in range(1, margen + 1):
+        salida[paso:] |= visto[:-paso]
+        salida[:-paso] |= visto[paso:]
+    return salida
+
+
 def secuencia(registros):
     """Vector por cuadro a partir de los registros del motor (o de la camara)."""
     n = len(registros)
@@ -122,6 +138,7 @@ def secuencia(registros):
         for costal, pts in manos.items():
             puntos[costal][i] = pts
             visto[costal][i] = True
+    presentes = {costal: _cerca(visto[costal]) for costal in visto}
     relleno = {costal: _rellenar(puntos[costal], visto[costal])
                for costal in puntos if visto[costal].any()}
     inicio = {}
@@ -129,7 +146,9 @@ def secuencia(registros):
     for i in range(n):
         manos = {costal: relleno[costal][i] for costal in relleno}
         filas[i] = fila_de_manos(manos, inicio,
-                                 bool(visto["A"][i] or visto["B"][i]))
+                                 bool(visto["A"][i] or visto["B"][i]),
+                                 {costal: presentes[costal][i]
+                                  for costal in presentes})
     return filas
 
 
@@ -245,21 +264,42 @@ def _tramo(registros):
 
 
 def guardar(ident, glosa, espanol, registros):
-    """Deja la plantilla de un video anotado; si ya existia, la reemplaza."""
-    filas = _sin_huecos(_recortar(secuencia(_tramo(registros))))
-    if len(filas) < 8:
-        raise ValueError("el video no tiene manos suficientes para una plantilla")
-    filas = _remuestrear(filas)
+    """Deja las plantillas de un video anotado; si ya existian, las reemplaza.
+
+    El video se corta con el mismo criterio que la camara en vivo, asi una
+    grabacion con dos repeticiones deja dos plantillas y cada una se puede
+    reconocer cuando se signa una sola vez.
+    """
+    import traductor_vivo                       # evita el import circular
+
+    tramos = traductor_vivo.partir_en_senas(registros)
+    plantillas = []
+    for tramo in tramos:
+        cuadros = [{"manos": [{"mano": lado, "puntos": puntos}
+                              for lado, puntos in m.items()]}
+                   for _, m in tramo]
+        filas = _sin_huecos(_recortar(secuencia(cuadros)))
+        if len(filas) >= 8:
+            plantillas.append(_remuestrear(filas))
+    if not plantillas:
+        filas = _sin_huecos(_recortar(secuencia(_tramo(registros))))
+        if len(filas) < 8:
+            raise ValueError("el video no tiene manos suficientes para una plantilla")
+        plantillas.append(_remuestrear(filas))
     datos = _leer_crudo()
     datos.setdefault("version", 1)
+    previas = ident + "#"
     datos["plantillas"] = [t for t in datos.get("plantillas", [])
-                           if t.get("id") != ident]
-    datos["plantillas"].append({
-        "id": ident, "glosa": glosa, "espanol": espanol or "",
-        "filas": np.round(filas, 4).tolist()})
+                           if t.get("id") != ident
+                           and not str(t.get("id", "")).startswith(previas)]
+    for j, filas in enumerate(plantillas):
+        datos["plantillas"].append({
+            "id": ident if len(plantillas) == 1 else "%s#%d" % (ident, j + 1),
+            "glosa": glosa, "espanol": espanol or "",
+            "filas": np.round(filas, 4).tolist()})
     _guardar_crudo(datos)
     _CACHE["mtime"] = None
-    return len(filas)
+    return sum(len(filas) for filas in plantillas)
 
 
 def _intercambiar(filas):
@@ -269,18 +309,32 @@ def _intercambiar(filas):
     return otra
 
 
+def _espejar(filas):
+    """Refleja la sena como la entrega una camara frontal espejada.
+
+    El telefono puede espejar el cuadro (o la persona signa con la otra
+    mano): la misma sena llega con las x invertidas.  Se compara tambien
+    contra esa version para no depender de como llego la imagen.
+    """
+    otra = filas.copy()
+    for k in (0, MANO):
+        otra[:, k:k + 42:2] *= -1      # x de cada punto de la mano
+        otra[:, k + 42] *= -1          # x del desplazamiento de la muneca
+    return otra
+
+
 def reconocer(filas):
     """Devuelve la sena mas parecida o None si ninguna se le acerca."""
     plantillas = cargar()
     filas = _remuestrear(_sin_huecos(_recortar(filas)))
     if not plantillas or len(filas) < 4:
         return None
-    espejo = _intercambiar(filas)
+    espejo = _espejar(filas)
+    versiones = (filas, _intercambiar(filas), espejo, _intercambiar(espejo))
     por_glosa = {}
     for plantilla in plantillas:
         plantilla_filas = _remuestrear(plantilla["filas"])
-        distancia = min(_dtw(filas, plantilla_filas),
-                        _dtw(espejo, plantilla_filas))
+        distancia = min(_dtw(version, plantilla_filas) for version in versiones)
         actual = por_glosa.get(plantilla["glosa"])
         if actual is None or distancia < actual[0]:
             por_glosa[plantilla["glosa"]] = (distancia, plantilla)

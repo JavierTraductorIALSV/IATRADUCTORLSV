@@ -17,7 +17,7 @@ import reconocedor_senas as reconocedor
 UMBRAL_MOVIMIENTO = 0.30  # palmas recorridas en la ventana para llamarlo movimiento
 VENTANA_MOV = 0.45        # segundos de la ventana
 PAUSA_FIN = 1.80          # quietud larga con la mano a la vista
-DURACION_MIN = 0.40
+DURACION_MIN = 0.40       # una seña no dura menos que esto
 DURACION_MAX = 6.0        # BUENOS DIAS sola ya dura 4.3 s de movimiento
 PRECARGA = 0.30           # cuadros que se guardan antes del primer movimiento
 SIN_MANOS_FIN = 1.60      # un parpadeo del detector no parte una sena compuesta
@@ -25,6 +25,111 @@ SIN_MANOS_FIN = 1.60      # un parpadeo del detector no parte una sena compuesta
 
 def _palma(puntos):
     return float(np.linalg.norm(puntos[0] - puntos[9])) or 1e-6
+
+
+class Segmentador:
+    """Corta la corriente de manos en senas.
+
+    Lo usan la camara en vivo y la anotacion: asi una plantilla abarca
+    exactamente el mismo tramo que se vera al signar.
+    """
+
+    def __init__(self):
+        self.historial = []
+        self.segmento = None
+        self.ultimo_mov = 0.0
+        self.ultima_mano = None
+
+    def _movimiento(self, manos, t):
+        """Desplazamiento de la muneca en la ventana: un temblor no cuenta
+        como movimiento, una fase lenta de la sena si."""
+        referencia = None
+        for momento, vistas in self.historial:
+            if momento <= t - VENTANA_MOV:
+                referencia = (momento, vistas)
+            else:
+                break
+        if referencia is None:
+            referencia = self.historial[0] if self.historial else (t, {})
+        t0, antes = referencia
+        if t - t0 < 0.2:
+            return False
+        desplazamientos = [float(np.linalg.norm(manos[lado][0] - antes[lado][0]))
+                           / _palma(antes[lado])
+                           for lado in manos if lado in antes]
+        if not desplazamientos:
+            return False
+        escala = (t - t0) / VENTANA_MOV
+        return max(desplazamientos) > UMBRAL_MOVIMIENTO * escala
+
+    def agregar(self, t, manos):
+        """Suma un cuadro y devuelve la sena cerrada, o None."""
+        self.historial.append((t, manos))
+        self.historial = [f for f in self.historial if f[0] >= t - 0.9]
+        moviendo = bool(manos) and self._movimiento(manos, t)
+
+        if manos:
+            self.ultima_mano = t
+
+        cerrada = None
+        if self.segmento is None:
+            if moviendo:
+                self.segmento = [f for f in self.historial
+                                 if f[0] >= t - PRECARGA]
+                self.ultimo_mov = t
+        else:
+            self.segmento.append((t, manos))
+            if moviendo:
+                self.ultimo_mov = t
+            cerrar = False
+            if manos:
+                cerrar = t - self.ultimo_mov >= PAUSA_FIN
+            elif self.ultima_mano is not None:
+                # una mano que se apoya o pasa detras del cuerpo desaparece
+                # unos cuadros; cerrar enseguida partiria la sena en dos
+                cerrar = t - self.ultima_mano >= SIN_MANOS_FIN
+            if (cerrar
+                    or t - self.segmento[0][0] > DURACION_MAX + 1.0):
+                cerrada = self.segmento
+                self.segmento = None
+        return cerrada
+
+    def estado(self, t, manos):
+        sin_manos = (not manos and (self.ultima_mano is None
+                                    or t - self.ultima_mano > 0.3))
+        if sin_manos:
+            return "sin_manos"
+        if self.segmento is not None:
+            return "leyendo"
+        return "mirando"
+
+
+def _valida(cuadros):
+    if len(cuadros) < 4:
+        return False
+    duracion = cuadros[-1][0] - cuadros[0][0]
+    con_mano = sum(1 for _, m in cuadros if m)
+    return duracion >= DURACION_MIN and con_mano >= 0.35 * len(cuadros)
+
+
+def partir_en_senas(registros, fps=15.0):
+    """Parte un video anotado con el mismo criterio de la camara en vivo."""
+    cortador = Segmentador()
+    senas = []
+    ultimo_t = 0.0
+    for reg in registros:
+        manos = {m["mano"]: np.asarray(m["puntos"], dtype=float)[:, :2]
+                 for m in reg["manos"]}
+        ultimo_t = reg["t"]
+        cerrada = cortador.agregar(ultimo_t, manos)
+        if cerrada and _valida(cerrada):
+            senas.append(cerrada)
+    # el video termina de golpe: se le da la misma espera que a la camara
+    for paso in range(1, int(SIN_MANOS_FIN * fps) + 5):
+        cerrada = cortador.agregar(ultimo_t + paso / fps, {})
+        if cerrada and _valida(cerrada):
+            senas.append(cerrada)
+    return senas
 
 
 class TraductorVivo:
@@ -43,10 +148,8 @@ class TraductorVivo:
                 min_tracking_confidence=0.5))
         self.ultimo_ms = -1
         self.ultimas = {}
-        self.historial = []
-        self.segmento = None
-        self.ultimo_mov = 0.0
-        self.ultima_mano = None
+        self.cortador = Segmentador()
+        self.ultima_glosa = None
 
     def cerrar(self):
         if self.detector is not None:
@@ -75,78 +178,25 @@ class TraductorVivo:
             self.ultimas = manos
         return manos
 
-    def _movimiento(self, manos, t):
-        """Desplazamiento de la muneca en la ventana: un temblor no cuenta
-        como movimiento, una fase lenta de la sena si."""
-        referencia = None
-        for momento, vistas in self.historial:
-            if momento <= t - VENTANA_MOV:
-                referencia = (momento, vistas)
-            else:
-                break
-        if referencia is None:
-            referencia = self.historial[0] if self.historial else (t, {})
-        t0, antes = referencia
-        if t - t0 < 0.2:
-            return False
-        desplazamientos = [float(np.linalg.norm(manos[lado][0] - antes[lado][0]))
-                           / _palma(antes[lado])
-                           for lado in manos if lado in antes]
-        if not desplazamientos:
-            return False
-        escala = (t - t0) / VENTANA_MOV
-        return max(desplazamientos) > UMBRAL_MOVIMIENTO * escala
-
     def cuadro(self, rgb, t, ancho, alto):
         manos = self._detectar(rgb, t, ancho, alto)
-        self.historial.append((t, manos))
-        self.historial = [f for f in self.historial if f[0] >= t - 0.9]
-        moviendo = bool(manos) and self._movimiento(manos, t)
-
-        if manos:
-            self.ultima_mano = t
-
+        cuadros = self.cortador.agregar(t, manos)
         sena = None
-        if self.segmento is None:
-            if moviendo:
-                self.segmento = [f for f in self.historial
-                                 if f[0] >= t - PRECARGA]
-                self.ultimo_mov = t
-        else:
-            self.segmento.append((t, manos))
-            if moviendo:
-                self.ultimo_mov = t
-            cerrar = False
-            if manos:
-                cerrar = t - self.ultimo_mov >= PAUSA_FIN
-            elif self.ultima_mano is not None:
-                # una mano que se apoya o pasa detras del cuerpo desaparece
-                # unos cuadros; cerrar enseguida partiria la sena en dos
-                cerrar = t - self.ultima_mano >= SIN_MANOS_FIN
-            if (cerrar
-                    or t - self.segmento[0][0] > DURACION_MAX + 1.0):
-                sena = self._cerrar_segmento()
-                self.segmento = None
-
-        sin_manos = (not manos and (self.ultima_mano is None
-                                    or t - self.ultima_mano > 0.3))
-        if sin_manos:
-            estado = "sin_manos"
-        elif self.segmento is not None:
-            estado = "leyendo"
-        else:
-            estado = "mirando"
-        return {"estado": estado, "sena": sena,
+        if cuadros:
+            sena = self._cerrar_segmento(cuadros)
+        if sena is not None:
+            # una pausa larga dentro de una misma sena la parte en dos tramos;
+            # repetir el subtitulo dejaria "malo malo" en la frase
+            if sena["glosa"] == self.ultima_glosa:
+                sena = None
+            else:
+                self.ultima_glosa = sena["glosa"]
+        return {"estado": self.cortador.estado(t, manos), "sena": sena,
                 "manos": [np.round(pts[:, :2] / np.array([ancho, alto]), 4).tolist()
                           for pts in manos.values()]}
 
-    def _cerrar_segmento(self):
-        cuadros = self.segmento or []
-        if len(cuadros) < 4:
-            return None
-        duracion = cuadros[-1][0] - cuadros[0][0]
-        con_mano = sum(1 for _, m in cuadros if m)
-        if duracion < DURACION_MIN or con_mano < 0.35 * len(cuadros):
+    def _cerrar_segmento(self, cuadros):
+        if not _valida(cuadros):
             return None
         registros = [{"manos": [{"mano": lado, "puntos": puntos}
                                 for lado, puntos in m.items()]}
