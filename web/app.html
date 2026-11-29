@@ -57,6 +57,12 @@ tbody tr:hover{background:#202020}
 .camara .marco{position:absolute;inset:7% 6%;border:2px dashed rgba(255,255,255,.5);border-radius:14px;pointer-events:none}
 .camara .marco span{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;font-size:.72em;color:#e8e8e8;text-shadow:0 1px 4px #000}
 .camara .cuenta{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:700;font-size:1.05em;color:#fff;text-shadow:0 1px 4px #000}
+#lienzo-vivo{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.camara.frontal #lienzo-vivo{transform:scaleX(-1)}
+.subtitulos{margin-top:14px;background:#0e1a12;border:1px solid #1f3a2a;border-radius:12px;padding:14px}
+.sub-grande{font-size:1.75em;line-height:1.15;margin:0;font-weight:700;color:#eaffea;min-height:1.2em;word-break:break-word}
+.sub-chico{margin:4px 0 0;font-size:.85em;color:#9cd;min-height:1em}
+.frase{margin:8px 0 0;font-size:.9em;color:#aaa;line-height:1.4;min-height:1em}
 .vista{width:100%;margin-top:10px;border-radius:8px;background:#000;max-height:60vh}
 details.caja summary{cursor:pointer;color:#7fe}
 details.caja summary h2{display:inline;font-size:.95em}
@@ -235,14 +241,15 @@ footer a{color:#7fe}
     </div>
   </section>
 
-  <!-- 3. TRADUCTOR EN VIVO -->
+  <!-- 3. TRADUCCION EN VIVO -->
   <section id="vivo">
     <div class="caja">
-      <h2>Traducir una seña con la cámara</h2>
-      <p class="nota">Enciende la cámara, haz una sola seña y graba: la app
-      graba hasta 8 segundos y el PC la lee al terminar. Los subtítulos
-      continuos —sin tocar botones— son el paso siguiente, cuando el corpus
-      tenga las señas anotadas.</p>
+      <h2>Traducción en vivo</h2>
+      <p class="nota">Enciende la cámara y haz la seña frente a ella. La app
+      separa cada seña por el movimiento de la mano y escribe abajo su
+      traducción al español, sin grabar nada. Baja la mano al terminar y el
+      subtítulo aparece. Solo puede traducir las señas que ya estén anotadas
+      en la pestaña 2.</p>
       <div class="fila">
         <div>
           <label for="cam-vivo">Cámara</label>
@@ -253,20 +260,23 @@ footer a{color:#7fe}
         </div>
         <div>
           <label>&nbsp;</label>
-          <button id="b-cam-vivo" class="accion sec">Grabar y traducir</button>
+          <button id="b-cam-vivo" class="accion">Encender cámara</button>
+          <button id="b-apagar-vivo" class="accion sec" hidden>Apagar</button>
         </div>
       </div>
-      <button id="b-fin-vivo" class="accion" hidden>Detener grabación</button>
       <div id="caja-cam-vivo" class="camara">
         <video id="v-vivo" playsinline muted autoplay></video>
-        <div class="marco"><span>De pie, a un paso y medio: que se vean la
-          cabeza, los hombros y la cadera. La mano, entera dentro del recuadro.
-          Una sola seña por grabación.</span></div>
-        <div class="cuenta" id="cuenta-vivo"></div>
+        <canvas id="lienzo-vivo"></canvas>
+        <div class="marco"><span>De pie, a un paso y medio: que entren la mano
+          y el tronco. Una seña, baja la mano, y sale el subtítulo.</span></div>
+      </div>
+      <div class="subtitulos" id="subtitulos-vivo" hidden>
+        <p class="sub-grande" id="sub-vivo">—</p>
+        <p class="sub-chico" id="glosa-vivo"></p>
+        <p class="frase" id="frase-vivo"></p>
       </div>
       <p id="s-vivo" class="estado"></p>
-      <p id="a-vivo" class="aviso" hidden></p>
-      <pre id="p-vivo" hidden></pre>
+      <p class="nota">Señas que reconoce: <span id="n-plantillas-vivo">…</span></p>
     </div>
   </section>
 </main>
@@ -452,7 +462,7 @@ document.querySelectorAll("nav button").forEach(boton => {
     if (boton.dataset.tab === "anotar") { cargarVocabulario(); cargarCorpus(); }
     if (boton.dataset.tab !== "lector") camaraLeer.cerrar();
     if (boton.dataset.tab !== "anotar") camaraAnotar.cerrar();
-    if (boton.dataset.tab !== "vivo") camaraVivo.cerrar();
+    if (boton.dataset.tab !== "vivo") apagarVivo();
   };
 });
 
@@ -719,37 +729,169 @@ $("b-anotar").onclick = async () => {
     $("b-anotar").disabled = false;
   }
 };
-// ---- pestana 3: traductor en vivo (una sena por grabacion) ----
-async function leerVivo(archivo) {
-  $("p-vivo").hidden = true;
-  mostrarAvisos("a-vivo", []);
-  const reloj = conReloj("s-vivo", "Leyendo la seña...");
+// ---- pestana 3: traduccion en vivo, sin grabar ----
+const HUESOS_MANO = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]];
+
+const MENSAJES_VIVO = {
+  sin_manos: "No veo ninguna mano. Ponte de pie, a un paso y medio, con la mano dentro del recuadro.",
+  mirando: "Te veo. Haz la seña.",
+  leyendo: "Leyendo la seña...",
+};
+
+let vivo = null;
+
+const espera = ms => new Promise(r => setTimeout(r, ms));
+
+async function cargarPlantillas() {
   try {
-    const d = await pedir("/leer?nombre=" + encodeURIComponent(archivo.name) +
-                          "&espejado=0", { method: "POST", body: archivo });
-    clearInterval(reloj);
-    $("p-vivo").hidden = false;
-    $("p-vivo").textContent = d.texto;
-    estado("s-vivo", "Leída en " + d.segundos + " s. Estructura: " + d.estructura);
-    mostrarAvisos("a-vivo", d.avisos);
-    recordarEtiquetas(d.texto);
+    const d = await pedir("/plantillas");
+    $("n-plantillas-vivo").textContent = d.total
+      ? d.total + " (" + d.glosas.join(", ") + ")"
+      : "ninguna todavía: anótalas en la pestaña 2";
   } catch (e) {
-    clearInterval(reloj);
-    estado("s-vivo", "No se pudo leer: " + e.message, "aviso");
+    $("n-plantillas-vivo").textContent = "no se pudo consultar";
   }
 }
 
-const camaraVivo = grabadora({
-  video: $("v-vivo"), caja: $("caja-cam-vivo"), boton: $("b-cam-vivo"),
-  detener: $("b-fin-vivo"), cuenta: $("cuenta-vivo"),
-  camara: $("cam-vivo"), estadoId: "s-vivo",
-  alTerminar: (archivo) => leerVivo(archivo),
-});
-$("b-cam-vivo").onclick = camaraVivo.abrir;
-$("b-fin-vivo").onclick = camaraVivo.parar;
+function dibujarManos(d) {
+  const lienzo = $("lienzo-vivo");
+  const video = $("v-vivo");
+  if (!video.videoWidth) return;
+  if (lienzo.width !== video.videoWidth) {
+    lienzo.width = video.videoWidth;
+    lienzo.height = video.videoHeight;
+  }
+  const ctx = lienzo.getContext("2d");
+  ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+  ctx.strokeStyle = "#3f8"; ctx.lineWidth = 3; ctx.lineJoin = "round";
+  ctx.fillStyle = "#3f8";
+  (d.manos || []).forEach(puntos => {
+    HUESOS_MANO.forEach(([a, b]) => {
+      ctx.beginPath();
+      ctx.moveTo(puntos[a][0] * lienzo.width, puntos[a][1] * lienzo.height);
+      ctx.lineTo(puntos[b][0] * lienzo.width, puntos[b][1] * lienzo.height);
+      ctx.stroke();
+    });
+    puntos.forEach(([x, y]) => {
+      ctx.beginPath();
+      ctx.arc(x * lienzo.width, y * lienzo.height, 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
+}
+
+function mostrarVivo(d) {
+  if (d.sena) {
+    const texto = (d.sena.espanol || d.sena.glosa).trim();
+    $("sub-vivo").textContent = texto;
+    $("glosa-vivo").textContent =
+      d.sena.espanol && d.sena.espanol !== d.sena.glosa
+        ? "seña: " + d.sena.glosa : "";
+    if (vivo && texto) {
+      vivo.frase = (vivo.frase ? vivo.frase + " " : "") + texto;
+      if (vivo.frase.length > 240) vivo.frase = vivo.frase.slice(-240);
+      $("frase-vivo").textContent = vivo.frase;
+    }
+  }
+  estado("s-vivo", MENSAJES_VIVO[d.estado] || "",
+         d.estado === "sin_manos" ? "aviso" : "estado");
+}
+
+function encenderVivo() {
+  if (vivo) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    estado("s-vivo", "Este navegador no da la cámara.", "aviso");
+    return;
+  }
+  const sesion = {
+    activa: true, flujo: null, frase: "", primero: true,
+    t0: performance.now(),
+  };
+  vivo = sesion;
+  $("b-cam-vivo").disabled = true;
+  estado("s-vivo", "Encendiendo la cámara...");
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: $("cam-vivo").value, width: { ideal: 960 },
+             height: { ideal: 720 } },
+    audio: false,
+  }).then(flujo => {
+    if (!sesion.activa) { flujo.getTracks().forEach(t => t.stop()); return; }
+    sesion.flujo = flujo;
+    sesion.t0 = performance.now();
+    const video = $("v-vivo");
+    video.srcObject = flujo;
+    const caja = $("caja-cam-vivo");
+    caja.classList.add("abierta");
+    caja.classList.toggle("frontal", $("cam-vivo").value === "user");
+    $("subtitulos-vivo").hidden = false;
+    $("sub-vivo").textContent = "—";
+    $("glosa-vivo").textContent = "";
+    $("frase-vivo").textContent = "";
+    $("b-apagar-vivo").hidden = false;
+    cargarPlantillas();
+    return video.play();
+  }).then(() => bucleVivo(sesion)).catch(e => {
+    vivo = null;
+    $("b-cam-vivo").disabled = false;
+    estado("s-vivo", "No se pudo abrir la cámara: " + e.message, "aviso");
+  });
+}
+
+async function bucleVivo(sesion) {
+  const video = $("v-vivo");
+  const captura = document.createElement("canvas");
+  const ctx = captura.getContext("2d");
+  estado("s-vivo", MENSAJES_VIVO.sin_manos, "aviso");
+  while (sesion.activa) {
+    if (video.readyState < 2 || !video.videoWidth) { await espera(80); continue; }
+    if (captura.width !== 480) {
+      captura.width = 480;
+      captura.height = Math.round(480 * video.videoHeight / video.videoWidth);
+    }
+    ctx.drawImage(video, 0, 0, captura.width, captura.height);
+    const jpeg = await new Promise(r => captura.toBlob(r, "image/jpeg", 0.65));
+    if (!jpeg || !sesion.activa) break;
+    const t = (performance.now() - sesion.t0) / 1000;
+    try {
+      const d = await pedir("/vivo?t=" + t.toFixed(3) +
+                            "&iniciar=" + (sesion.primero ? 1 : 0),
+                            { method: "POST", body: jpeg });
+      sesion.primero = false;
+      if (!sesion.activa) break;
+      dibujarManos(d);
+      mostrarVivo(d);
+    } catch (e) {
+      estado("s-vivo", "Se cortó la traducción: " + e.message, "aviso");
+      await espera(400);
+    }
+    await espera(50);
+  }
+}
+
+function apagarVivo() {
+  if (!vivo) return;
+  vivo.activa = false;
+  if (vivo.flujo) vivo.flujo.getTracks().forEach(t => t.stop());
+  vivo = null;
+  $("v-vivo").srcObject = null;
+  $("caja-cam-vivo").classList.remove("abierta");
+  const lienzo = $("lienzo-vivo");
+  lienzo.getContext("2d").clearRect(0, 0, lienzo.width, lienzo.height);
+  $("subtitulos-vivo").hidden = true;
+  $("b-cam-vivo").disabled = false;
+  $("b-apagar-vivo").hidden = true;
+  estado("s-vivo", "Cámara apagada.");
+}
+
+$("b-cam-vivo").onclick = encenderVivo;
+$("b-apagar-vivo").onclick = apagarVivo;
+$("cam-vivo").onchange = () => { if (vivo) { apagarVivo(); encenderVivo(); } };
 
 // ---- instalar como app en el celular ----
 cargarCM();
+cargarPlantillas();
 let promptInstalar = null;
 const botonInstalar = $("b-instalar");
 

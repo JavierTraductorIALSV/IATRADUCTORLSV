@@ -353,7 +353,7 @@ def matriz_mano(lm, mano, sin_espejo=False):
         "ns_abierto": all(all(ext_bits[d]) for d in no_sel) if no_sel else None,
         "pulgar_pos": pulgar_pos, "pulgar_ext": pulgar_ext, "contacto": contacto,
         "n_palma": n, "dir_dedos": dir_dedos, "dir_radial": dir_radial,
-        "wrist": lm[WRIST].copy(),
+        "wrist": lm[WRIST].copy(), "puntos": lm.copy(),
     }
 
 
@@ -962,7 +962,7 @@ def transcribir(ruta, paso=1, max_cuadros=0, umbral_mov=UMBRAL_MOV,
     con_mano = [r for r in registros if r["manos"]]
     if not con_mano:
         print("\nNo se detecto ninguna mano en el video.")
-        return
+        return registros, fps
 
     vistos = Counter(f["mano"] for r in con_mano for f in r["manos"])
     print("\nManos detectadas: %s" % ", ".join(
@@ -1042,6 +1042,7 @@ def transcribir(ruta, paso=1, max_cuadros=0, umbral_mov=UMBRAL_MOV,
                      sum(v for _, v in inestables)))
     if guardar_frames:
         print("\nCuadros guardados en: %s" % os.path.abspath(guardar_frames))
+    return registros, fps
 
 
 def main():

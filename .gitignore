@@ -6,3 +6,5 @@ cuadros_demo/
 certs/
 datos/corpus/
 datos/cm_usuario.json
+
+datos/plantillas.json

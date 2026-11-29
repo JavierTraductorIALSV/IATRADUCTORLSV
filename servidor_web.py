@@ -26,6 +26,11 @@ from urllib.parse import parse_qs, urlparse
 import almacen_cm
 import almacen_corpus as corpus
 import motor_fonologico as motor
+import reconocedor_senas
+import traductor_vivo
+
+import cv2
+import numpy as np
 
 PUERTO = 8443
 MAX_BYTES = 300 * 1024 * 1024
@@ -50,6 +55,8 @@ ESTATICOS = {
 }
 
 OCUPADO = threading.Lock()      # el motor no es seguro entre hilos
+VIVO = None                     # sesion de camara en vivo (una a la vez)
+VIVO_LOCK = threading.Lock()
 
 
 class ErrorCliente(Exception):
@@ -95,14 +102,14 @@ def analizar(ruta, espejado, nombre="video"):
     """Corre el motor y devuelve su lectura como datos, no como impresion."""
     salida = io.StringIO()
     with OCUPADO, redirect_stdout(salida):
-        motor.transcribir(ruta, sin_espejo=not espejado)
+        registros, fps = motor.transcribir(ruta, sin_espejo=not espejado)
     # el motor imprime la ruta interna del PC; en pantalla y en el corpus va el
     # nombre real del video, no un archivo temporal
     texto = salida.getvalue().replace("Video: " + ruta, "Video: " + nombre, 1)
     return {"texto": texto,
             "esquema": leer_linea(texto, "esquema articulatorio"),
             "estructura": leer_linea(texto, "estructura segmental"),
-            "avisos": avisos_de_lectura(texto)}
+            "avisos": avisos_de_lectura(texto)}, registros, fps
 
 
 def ip_local():
@@ -170,6 +177,12 @@ class Manejador(BaseHTTPRequestHandler):
             self.responder_json({"configuraciones": almacen_cm.listar(),
                                  "base": 114})
             return
+        if partes.path == "/plantillas":
+            plantillas = reconocedor_senas.cargar()
+            self.responder_json({"total": len(plantillas),
+                                 "glosas": sorted({p["glosa"]
+                                                   for p in plantillas})})
+            return
         if partes.path == "/referencia":
             ruta = corpus.ruta_referencia(
                 parse_qs(partes.query).get("id", [""])[0])
@@ -196,6 +209,8 @@ class Manejador(BaseHTTPRequestHandler):
                 self.crear_cm(parse_qs(partes.query))
             elif partes.path == "/cm-borrar":
                 self.borrar_cm(parse_qs(partes.query))
+            elif partes.path == "/vivo":
+                self.vivo(parse_qs(partes.query))
             else:
                 raise ErrorCliente(404, "no existe")
         except ErrorCliente as error:
@@ -230,7 +245,8 @@ class Manejador(BaseHTTPRequestHandler):
         try:
             with os.fdopen(descriptor, "wb") as archivo:
                 archivo.write(contenido)
-            lectura = analizar(ruta, self.espejado(parametros), nombre)
+            lectura, _registros, _fps = analizar(ruta, self.espejado(parametros),
+                                                 nombre)
         finally:
             os.remove(ruta)
         lectura["segundos"] = round(time.time() - inicio, 1)
@@ -245,7 +261,7 @@ class Manejador(BaseHTTPRequestHandler):
         with OCUPADO:
             ident, ruta = corpus.guardar_video(contenido, extension)
         try:
-            lectura = analizar(ruta, espejado, nombre)
+            lectura, registros, _fps = analizar(ruta, espejado, nombre)
             with OCUPADO:
                 sena = corpus.anotar(
                     glosa, {"id": ident, "ruta": ruta}, lectura,
@@ -256,6 +272,14 @@ class Manejador(BaseHTTPRequestHandler):
         except Exception:
             os.remove(ruta)     # si no se pudo anotar, el video huerfano sobra
             raise
+        if parametros.get("correcto", ["si"])[0] != "no":
+            # la misma lectura deja la plantilla para el traductor en vivo
+            try:
+                reconocedor_senas.guardar(ident, sena["glosa"],
+                                          sena.get("espanol", ""), registros)
+            except Exception as error:
+                print("  aviso: «%s» quedo anotada pero sin plantilla en vivo: %r"
+                      % (sena["glosa"], error))
         self.responder_json({"glosa": sena["glosa"], "estado": sena["estado"],
                              "espanol": sena["espanol"],
                              "videos": len(sena["videos"]), "lectura": lectura})
@@ -284,6 +308,34 @@ class Manejador(BaseHTTPRequestHandler):
         if not borrada:
             raise ErrorCliente(404, "esa CM no esta registrada")
         self.responder_json({"borrada": True})
+
+    def vivo(self, parametros):
+        largo = int(self.headers.get("Content-Length") or 0)
+        if largo <= 0:
+            raise ErrorCliente(400, "no llego ningun cuadro")
+        if largo > 2 * 1024 * 1024:
+            raise ErrorCliente(413, "cuadro demasiado grande")
+        try:
+            t = float(parametros.get("t", ["0"])[0])
+        except ValueError:
+            raise ErrorCliente(400, "tiempo invalido")
+        cuerpo = self.rfile.read(largo)
+        imagen = cv2.imdecode(np.frombuffer(cuerpo, np.uint8), cv2.IMREAD_COLOR)
+        if imagen is None:
+            raise ErrorCliente(400, "el cuadro no se pudo decodificar")
+        global VIVO
+        try:
+            with VIVO_LOCK:
+                if VIVO is None:
+                    VIVO = traductor_vivo.TraductorVivo()
+                elif parametros.get("iniciar", ["0"])[0] == "1":
+                    VIVO.reiniciar()
+                resultado = VIVO.cuadro(cv2.cvtColor(imagen, cv2.COLOR_BGR2RGB),
+                                        max(0.0, t), imagen.shape[1],
+                                        imagen.shape[0])
+        except Exception as error:
+            raise ErrorCliente(500, "el traductor en vivo fallo: %r" % (error,))
+        self.responder_json(resultado)
 
 
 def main():
