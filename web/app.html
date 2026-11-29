@@ -1000,16 +1000,15 @@ function limpiarLienzo(lienzo) {
 function mostrarVivo(d) {
   if (d.sena) {
     const texto = (d.sena.espanol || d.sena.glosa).trim();
-    $("sub-vivo").textContent = texto;
+    // desde dos senas el subtitulo grande es la oracion, no la palabra suelta
+    $("sub-vivo").textContent = d.frase || texto;
     $("glosa-vivo").textContent =
       d.sena.espanol && d.sena.espanol !== d.sena.glosa
         ? "seña: " + d.sena.glosa : "";
-    if (vivo && texto) {
-      vivo.frase = (vivo.frase ? vivo.frase + " " : "") + texto;
-      if (vivo.frase.length > 240) vivo.frase = vivo.frase.slice(-240);
-      $("frase-vivo").textContent = vivo.frase;
-    }
   }
+  const glosas = d.glosas || [];
+  $("frase-vivo").textContent =
+    glosas.length > 1 ? "señas: " + glosas.join(" · ") : "";
   estado("s-vivo", MENSAJES_VIVO[d.estado] || "",
          d.estado === "sin_manos" ? "aviso" : "estado");
 }

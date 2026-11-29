@@ -13,6 +13,7 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 
+import gramatica
 import motor_fonologico as motor
 import reconocedor_senas as reconocedor
 
@@ -23,6 +24,8 @@ DURACION_MIN = 0.40       # una seña no dura menos que esto
 DURACION_MAX = 6.0        # BUENOS DIAS sola ya dura 4.3 s de movimiento
 PRECARGA = 0.30           # cuadros que se guardan antes del primer movimiento
 SIN_MANOS_FIN = 1.60      # un parpadeo del detector no parte una sena compuesta
+PAUSA_FRASE = 5.0         # quietud que separa una oracion de la siguiente
+MAX_GLOSAS = 12           # senas que se guardan para armar la oracion
 
 
 def _palma(puntos):
@@ -179,6 +182,8 @@ class TraductorVivo:
         self.ultimas = {}
         self.cortador = Segmentador()
         self.ultima_glosa = None
+        self.glosas = []
+        self.ultima_sena_t = 0.0
 
     def cerrar(self):
         if self.detector is not None:
@@ -208,11 +213,14 @@ class TraductorVivo:
         return manos
 
     def cuadro(self, rgb, t, ancho, alto):
+        if self.glosas and t - self.ultima_sena_t > PAUSA_FRASE:
+            self.glosas = []
         manos = self._detectar(rgb, t, ancho, alto)
         cuadros = self.cortador.agregar(t, manos)
         sena = None
         if cuadros:
             sena = self._cerrar_segmento(cuadros)
+        frase = None
         if sena is not None:
             # una pausa larga dentro de una misma sena la parte en dos tramos;
             # repetir el subtitulo dejaria "malo malo" en la frase
@@ -220,7 +228,13 @@ class TraductorVivo:
                 sena = None
             else:
                 self.ultima_glosa = sena["glosa"]
+                self.glosas.append(sena["glosa"])
+                self.glosas = self.glosas[-MAX_GLOSAS:]
+                self.ultima_sena_t = t
+                if len(self.glosas) >= 2:
+                    frase = gramatica.armar(self.glosas)
         return {"estado": self.cortador.estado(t, manos), "sena": sena,
+                "frase": frase, "glosas": list(self.glosas),
                 "manos": [np.round(pts[:, :2] / np.array([ancho, alto]), 4).tolist()
                           for pts in manos.values()]}
 
