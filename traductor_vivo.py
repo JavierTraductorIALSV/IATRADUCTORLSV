@@ -26,7 +26,7 @@ DURACION_MAX = 6.0        # BUENOS DIAS sola ya dura 4.3 s de movimiento
 PRECARGA = 0.30           # cuadros que se guardan antes del primer movimiento
 SIN_MANOS_FIN = 0.60      # se baja la mano y sale el subtitulo; las senas
                           # compuestas ya van partidas en dos plantillas
-PAUSA_FRASE = 5.0         # quietud que separa una oracion de la siguiente
+PAUSA_FRASE = 8.0         # con la mano abajo: separa una oracion de la otra
 MAX_GLOSAS = 12           # senas que se guardan para armar la oracion
 
 
@@ -226,10 +226,15 @@ class TraductorVivo:
         if self.contador % 2:      # la cara se lee un cuadro de cada dos
             lectura = self.cara.analizar(rgb, t)
             self.emocion = lectura
-        if self.glosas and t - self.ultima_sena_t > PAUSA_FRASE:
-            self.glosas = []
         manos = self._detectar(rgb, t, ancho, alto)
         cuadros = self.cortador.agregar(t, manos)
+        estado = self.cortador.estado(t, manos)
+        # la frase no se borra mientras una sena larga se esta leyendo ni en el
+        # mismo cuadro en que otra termina: si no, la primera glosa se pierde
+        # antes de poder unirla con la segunda
+        if (self.glosas and not cuadros and estado != "leyendo"
+                and t - self.ultima_sena_t > PAUSA_FRASE):
+            self.glosas = []
         sena = None
         if cuadros:
             sena = self._cerrar_segmento(cuadros)
@@ -247,7 +252,7 @@ class TraductorVivo:
                 if len(self.glosas) >= 2:
                     frase = gramatica.armar(
                         self.glosas, pregunta=self.emocion.get("pregunta", False))
-        return {"estado": self.cortador.estado(t, manos), "sena": sena,
+        return {"estado": estado, "sena": sena,
                 "frase": frase, "glosas": list(self.glosas),
                 "emocion": self.emocion,
                 "manos": [np.round(pts[:, :2] / np.array([ancho, alto]), 4).tolist()

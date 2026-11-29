@@ -5,6 +5,9 @@ La LSV no copia el orden del espanol: el tiempo va primero, la negacion
 suele cerrar la frase y el objeto puede ir antes del verbo.  Estas reglas
 reordenan solo lo que el corpus sabe clasificar (la categoria de cada
 sena) y conjugan los verbos de accion regulares; no inventan palabras.
+La pareja sustantivo + adjetivo se vuelve oracion de estado con el
+articulo y la copula que le corresponden: AVION SUCIO -> el avion esta
+sucio.
 """
 
 import json
@@ -39,6 +42,16 @@ CATEGORIAS = {
 PRONOMBRES = {"YO": "1s", "TU": "2s", "TÚ": "2s", "ÉL_ELLA": "3s",
               "ÉL": "3s", "ELLA": "3s", "USTED": "3s", "NOSOTROS": "1p",
               "USTEDES": "3p", "ELLOS": "3p", "ELLAS": "3p"}
+
+# el genero no viene en el corpus: se deduce de la terminacion, y estas
+# palabras de uso frecuente van a mano porque engañan a la regla
+MASCULINOS = {"AVION": "el", "AVIÓN": "el", "DIA": "el", "DÍA": "el",
+              "MES": "el", "AÑO": "el"}
+FEMENINOS = {"NOCHE": "la", "TARDE": "la", "CLASE": "la", "CALLE": "la",
+             "NUBE": "la", "MANO": "la"}
+PLURALES = {"DIAS": ("los", "días"), "DÍAS": ("los", "días"),
+            "AVIONES": ("los", "aviones")}
+TERMINACIONES_FEMENINAS = ("a", "ción", "sión", "dad", "tad", "tud", "umbre")
 
 PASADO = {"AYER", "ANTEAYER", "PASADO", "ANTES", "HACE"}
 FUTURO = {"MAÑANA", "FUTURO", "DESPUES", "DESPUÉS", "LUEGO"}
@@ -148,6 +161,63 @@ def _acomoda(resto):
     return resto
 
 
+def _articulo(texto):
+    """Articulo definido que le corresponde al sustantivo observado."""
+    limpio = (texto or "").strip()
+    clave = limpio.upper()
+    if clave in MASCULINOS:
+        return MASCULINOS[clave], limpio
+    if clave in FEMENINOS:
+        return FEMENINOS[clave], limpio
+    if clave in PLURALES:
+        articulo, palabra_llana = PLURALES[clave]
+        return articulo, palabra_llana
+    if clave.endswith("S") and len(clave) > 3:
+        return ("las" if clave[:-1].lower().endswith("a") else "los"), limpio
+    if clave.lower().endswith(TERMINACIONES_FEMENINAS):
+        return "la", limpio
+    return "el", limpio
+
+
+def _concordar(adjetivo, plural):
+    if not plural or adjetivo.lower().endswith("s"):
+        return adjetivo
+    if adjetivo.lower()[-1] in "aeiouáéíóú":
+        return adjetivo + "s"
+    return adjetivo
+
+
+def _con_predicado(resto, tiempo="presente", negacion=False):
+    """Sustantivo seguido de adjetivo se vuelve oracion de estado:
+    AVION SUCIO -> el avion esta sucio."""
+    copulas = {"presente": ("está", "están"),
+               "pasado": ("estuvo", "estuvieron"),
+               "futuro": ("estará", "estarán")}[tiempo]
+    salida = []
+    i = 0
+    while i < len(resto):
+        token = resto[i]
+        siguiente = resto[i + 1] if i + 1 < len(resto) else None
+        if (token["clase"] == "sustantivo" and siguiente is not None and
+                siguiente["clase"] == "adjetivo"):
+            articulo, sustantivo = _articulo(token["texto"])
+            plural = articulo in ("los", "las")
+            salida.append({"texto": articulo + " " + sustantivo})
+            copula = copulas[1 if plural else 0]
+            salida.append({"texto": ("no " + copula) if negacion else copula})
+            salida.append({"texto": _concordar(siguiente["texto"], plural)})
+            i += 2
+            continue
+        salida.append(token)
+        i += 1
+    return salida
+
+
+def _hay_predicado(resto):
+    return any(a["clase"] == "sustantivo" and b["clase"] == "adjetivo"
+               for a, b in zip(resto, resto[1:]))
+
+
 def armar(glosas, pregunta=False):
     """Devuelve la oracion en espanol, o None si hay menos de dos senas."""
     if len(glosas) < 2:
@@ -197,7 +267,11 @@ def armar(glosas, pregunta=False):
     orden += grupos["interrogativa"]
     orden += grupos["tiempo"]
     orden += grupos["pronombre"]
-    orden += grupos["negacion"]
+    # sin verbo explicito, "AVION SUCIO" es una oracion de estado y la
+    # negacion va dentro del predicado: el avion NO esta sucio
+    predicado = not grupos["verbo"] and _hay_predicado(grupos["resto"])
+    if not predicado:
+        orden += grupos["negacion"]
     for token in grupos["verbo"]:
         if token["glosa"].upper() == "GUSTAR":
             orden.append({"texto": cliticos[persona] + " gusta"})
@@ -205,7 +279,11 @@ def armar(glosas, pregunta=False):
         conjugado = conjugar(token["glosa"], persona, tiempo)
         orden.append({"texto": conjugado or token["texto"]})
     orden += grupos["fijo"]
-    orden += grupos["resto"]
+    if predicado:
+        orden += _con_predicado(grupos["resto"], tiempo,
+                                negacion=bool(grupos["negacion"]))
+    else:
+        orden += grupos["resto"]
 
     palabras = [t["texto"].lower() for t in orden if t["texto"]]
     if not palabras:
