@@ -58,7 +58,7 @@ tbody tr:hover{background:#202020}
 .camara .marco span{position:absolute;left:10px;right:10px;bottom:10px;text-align:center;font-size:.72em;color:#e8e8e8;text-shadow:0 1px 4px #000}
 .camara .cuenta{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:700;font-size:1.05em;color:#fff;text-shadow:0 1px 4px #000}
 #lienzo-vivo{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.camara.frontal #lienzo-vivo{transform:scaleX(-1)}
+#caja-cam-vivo video{object-fit:contain}
 .subtitulos{margin-top:14px;background:#0e1a12;border:1px solid #1f3a2a;border-radius:12px;padding:14px}
 .sub-grande{font-size:1.75em;line-height:1.15;margin:0;font-weight:700;color:#eaffea;min-height:1.2em;word-break:break-word}
 .sub-chico{margin:4px 0 0;font-size:.85em;color:#9cd;min-height:1em}
@@ -755,31 +755,69 @@ async function cargarPlantillas() {
   }
 }
 
+function zonaVideo(video, lienzo) {
+  // el mismo encuadre que pinta object-fit: contain
+  const anchoCaja = lienzo.clientWidth, altoCaja = lienzo.clientHeight;
+  const escala = Math.min(anchoCaja / video.videoWidth,
+                          altoCaja / video.videoHeight);
+  const ancho = video.videoWidth * escala, alto = video.videoHeight * escala;
+  return { x: (anchoCaja - ancho) / 2, y: (altoCaja - alto) / 2, ancho, alto };
+}
+
 function dibujarManos(d) {
   const lienzo = $("lienzo-vivo");
   const video = $("v-vivo");
-  if (!video.videoWidth) return;
-  if (lienzo.width !== video.videoWidth) {
-    lienzo.width = video.videoWidth;
-    lienzo.height = video.videoHeight;
+  const anchoCaja = lienzo.clientWidth, altoCaja = lienzo.clientHeight;
+  if (!anchoCaja || !altoCaja || !video.videoWidth) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (lienzo.width !== Math.round(anchoCaja * dpr)) {
+    lienzo.width = Math.round(anchoCaja * dpr);
+    lienzo.height = Math.round(altoCaja * dpr);
   }
   const ctx = lienzo.getContext("2d");
-  ctx.clearRect(0, 0, lienzo.width, lienzo.height);
-  ctx.strokeStyle = "#3f8"; ctx.lineWidth = 3; ctx.lineJoin = "round";
-  ctx.fillStyle = "#3f8";
-  (d.manos || []).forEach(puntos => {
-    HUESOS_MANO.forEach(([a, b]) => {
-      ctx.beginPath();
-      ctx.moveTo(puntos[a][0] * lienzo.width, puntos[a][1] * lienzo.height);
-      ctx.lineTo(puntos[b][0] * lienzo.width, puntos[b][1] * lienzo.height);
-      ctx.stroke();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, anchoCaja, altoCaja);
+  const caja = zonaVideo(video, lienzo);
+  const frontal = $("caja-cam-vivo").classList.contains("frontal");
+  const punto = ([x, y]) => [
+    caja.x + (frontal ? 1 - x : x) * caja.ancho,
+    caja.y + y * caja.alto,
+  ];
+  const manos = d.manos || [];
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  manos.forEach(puntos => {
+    const pts = puntos.map(punto);
+    [[8, "rgba(0,0,0,.65)"], [4, "#4dff9e"]].forEach(([grosor, color]) => {
+      ctx.strokeStyle = color; ctx.lineWidth = grosor;
+      HUESOS_MANO.forEach(([a, b]) => {
+        ctx.beginPath();
+        ctx.moveTo(pts[a][0], pts[a][1]);
+        ctx.lineTo(pts[b][0], pts[b][1]);
+        ctx.stroke();
+      });
     });
-    puntos.forEach(([x, y]) => {
+    pts.forEach(([x, y], i) => {
       ctx.beginPath();
-      ctx.arc(x * lienzo.width, y * lienzo.height, 4, 0, Math.PI * 2);
+      ctx.arc(x, y, i === 0 ? 6 : 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = i === 0 ? "#fff" : "#4dff9e";
       ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineWidth = 1.5; ctx.stroke();
     });
   });
+  // pastilla con cuantas manos ve el detector: los puntos vienen del motor
+  const texto = manos.length
+    ? manos.length + (manos.length === 1 ? " mano" : " manos")
+    : "sin manos";
+  ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+  const ancho = ctx.measureText(texto).width + 18;
+  ctx.fillStyle = manos.length ? "rgba(30,200,180,.9)" : "rgba(25,25,25,.8)";
+  if (ctx.roundRect) {
+    ctx.beginPath(); ctx.roundRect(10, 10, ancho, 26, 13); ctx.fill();
+  } else {
+    ctx.fillRect(10, 10, ancho, 26);
+  }
+  ctx.fillStyle = manos.length ? "#04231c" : "#cfcfcf";
+  ctx.fillText(texto, 19, 28);
 }
 
 function mostrarVivo(d) {
