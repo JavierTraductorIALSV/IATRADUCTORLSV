@@ -142,6 +142,96 @@ def listado():
             for s in cargar()["senas"]]
 
 
+def _buscar(datos, glosa):
+    glosa = normalizar(glosa)
+    return next((s for s in datos["senas"] if s["glosa"] == glosa), None)
+
+
+def detalle(glosa):
+    """Ficha completa de una palabra, con sus videos, para editarla."""
+    sena = _buscar(cargar(), glosa)
+    if sena is None:
+        return None
+    return {"glosa": sena["glosa"], "espanol": sena.get("espanol", ""),
+            "categoria": sena.get("categoria", ""),
+            "notas": sena.get("notas", ""), "estado": sena["estado"],
+            "videos": [{"id": v.get("id", ""), "fecha": v.get("fecha", ""),
+                        "correcto": v.get("correcto", ""),
+                        "notas": v.get("notas", ""),
+                        "espejado": bool(v.get("espejado"))}
+                       for v in sena["videos"]]}
+
+
+def editar_sena(glosa, nueva_glosa="", espanol=None, categoria=None,
+                notas=None):
+    """Cambia los datos de una palabra; si cambia la glosa no puede repetirse."""
+    datos = cargar()
+    sena = _buscar(datos, glosa)
+    if sena is None:
+        raise ValueError("esa palabra no esta en el corpus")
+    vieja = sena["glosa"]
+    if nueva_glosa:
+        nueva = normalizar(nueva_glosa)
+        if not nueva:
+            raise ValueError("falta la palabra (glosa)")
+        if nueva != vieja:
+            if any(s["glosa"] == nueva for s in datos["senas"]):
+                raise ValueError("«%s» ya existe en el corpus" % nueva)
+            sena["glosa"] = nueva
+    if espanol is not None:
+        sena["espanol"] = espanol.strip()
+    if categoria is not None:
+        sena["categoria"] = categoria.strip()
+    if notas is not None:
+        sena["notas"] = notas.strip()
+    guardar(datos)
+    return vieja, sena["glosa"], sena.get("espanol", "")
+
+
+def _ruta_video(archivo):
+    """Ruta del video solo si queda dentro de datos/corpus/videos."""
+    if not archivo:
+        return None
+    raiz = os.path.normcase(os.path.abspath(RUTA_VIDEOS))
+    ruta = os.path.normcase(os.path.abspath(os.path.join(AQUI, archivo)))
+    if not ruta.startswith(raiz + os.sep):
+        return None
+    return os.path.join(AQUI, archivo)
+
+
+def borrar_archivo_video(archivo):
+    ruta = _ruta_video(archivo)
+    if not ruta or not os.path.isfile(ruta):
+        return False
+    os.remove(ruta)
+    return True
+
+
+def borrar_video(glosa, id_video):
+    """Quita un video de la palabra; devuelve su ficha para borrar la plantilla."""
+    datos = cargar()
+    sena = _buscar(datos, glosa)
+    if sena is None:
+        raise ValueError("esa palabra no esta en el corpus")
+    video = next((v for v in sena["videos"] if v.get("id") == id_video), None)
+    if video is None:
+        raise ValueError("ese video no esta en la palabra")
+    sena["videos"].remove(video)
+    guardar(datos)
+    return video
+
+
+def borrar_sena(glosa):
+    """Quita la palabra entera; devuelve la ficha para borrar videos y plantillas."""
+    datos = cargar()
+    sena = _buscar(datos, glosa)
+    if sena is None:
+        raise ValueError("esa palabra no esta en el corpus")
+    datos["senas"].remove(sena)
+    guardar(datos)
+    return sena
+
+
 def importar_vocabulario(items):
     """Alta masiva e idempotente: items = [{glosa, categoria, referencia}]."""
     datos = cargar()

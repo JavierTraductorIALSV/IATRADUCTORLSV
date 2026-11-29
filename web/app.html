@@ -33,6 +33,7 @@ input[type=text],input[type=file],textarea,select{width:100%;padding:10px;border
 textarea{resize:vertical;min-height:60px}
 button.accion{padding:12px 22px;border:0;border-radius:8px;background:linear-gradient(120deg,var(--iaet),var(--iaet-lima));color:var(--iaet-tinta);font:inherit;font-size:.95em;font-weight:600}
 button.sec{background:#182a28;border:1px solid #25504b;color:#bfe7e2;font-weight:500}
+button.peligro{background:#3a1a1a;border:1px solid #6b2a2a;color:#ffb4b4}
 button:disabled{opacity:.55}
 pre{white-space:pre-wrap;background:#181818;border:1px solid #262626;border-radius:8px;padding:12px;font-size:.76em;line-height:1.4;overflow:auto;max-height:62vh;margin:12px 0 0}
 p.estado{font-size:.85em;color:#8fd0e8;margin:10px 0 0;min-height:1.2em}
@@ -40,6 +41,7 @@ p.aviso{font-size:.85em;color:#f0b44c;margin:10px 0 0;min-height:1.2em}
 p.nota{font-size:.8em;color:#8a8a8a;margin:6px 0 0}
 .caja{background:#181818;border:1px solid #262626;border-radius:10px;padding:14px;margin:0 0 14px}
 .caja h2{font-size:.95em;margin:0;font-weight:600}
+.caja h3{font-size:.86em;margin:20px 0 0;color:#ccc;font-weight:600}
 .fila{display:flex;gap:10px;flex-wrap:wrap}
 .fila>*{flex:1;min-width:170px}
 table{width:100%;border-collapse:collapse;font-size:.84em;margin-top:10px}
@@ -281,8 +283,41 @@ footer a{color:var(--iaet-claro)}
       <h2>Corpus <span id="n-corpus" class="chip"></span></h2>
       <p class="nota">Palabras recopiladas. El traductor en vivo solo podrá
       reconocer las que estén aquí. Toca una palabra para cargarla y ver su
-      foto de referencia.</p>
+      foto de referencia; el botón «editar» abre sus datos y sus videos.</p>
       <div class="tabla-caja"><table id="t-corpus"></table></div>
+    </div>
+
+    <div class="caja" id="detalle-sena" hidden>
+      <h2>Editar «<span id="d-titulo"></span>»</h2>
+      <p class="nota">Si cambias la palabra, el traductor en vivo la sigue
+      llamando igual. Borrar un video quita también su plantilla.</p>
+      <div class="fila">
+        <div>
+          <label for="d-glosa">Palabra (glosa)</label>
+          <input id="d-glosa" type="text">
+        </div>
+        <div>
+          <label for="d-espanol">Traducción al español</label>
+          <input id="d-espanol" type="text">
+        </div>
+      </div>
+      <div class="fila">
+        <div>
+          <label for="d-categoria">Categoría</label>
+          <input id="d-categoria" type="text">
+        </div>
+        <div>
+          <label for="d-notas">Notas de la palabra</label>
+          <input id="d-notas" type="text">
+        </div>
+      </div>
+      <div class="fila">
+        <div><button id="b-guardar-sena" class="accion">Guardar cambios</button></div>
+        <div><button id="b-borrar-sena" class="accion peligro">Borrar la palabra entera</button></div>
+      </div>
+      <p id="s-detalle" class="estado"></p>
+      <h3>Videos de esta palabra</h3>
+      <div class="tabla-caja"><table id="t-videos"></table></div>
     </div>
   </section>
 
@@ -790,7 +825,7 @@ async function cargarCorpus() {
     const d = await pedir("/corpus");
     tabla.replaceChildren();
     const cab = tabla.insertRow();
-    ["palabra", "español", "videos", "estado"].forEach(t => {
+    ["palabra", "español", "videos", "estado", ""].forEach(t => {
       const th = document.createElement("th");
       th.textContent = t;
       cab.appendChild(th);
@@ -805,6 +840,15 @@ async function cargarCorpus() {
       chip.className = "chip " + s.estado;
       chip.textContent = s.estado;
       celda.appendChild(chip);
+      const accion = fila.insertCell();
+      const editar = document.createElement("button");
+      editar.className = "chip";
+      editar.textContent = "editar";
+      editar.onclick = evento => {
+        evento.stopPropagation();
+        abrirDetalle(s.glosa);
+      };
+      accion.appendChild(editar);
       fila.onclick = () => {
         $("g-palabra").value = s.glosa;
         if (!$("g-espanol").value.trim() && s.espanol) $("g-espanol").value = s.espanol;
@@ -816,6 +860,128 @@ async function cargarCorpus() {
     estado("s-anotar", "No se pudo cargar el corpus: " + e.message, "aviso");
   }
 }
+
+let detalleActual = null;
+
+async function abrirDetalle(glosa) {
+  try {
+    const d = await pedir("/sena-detalle?id=" + encodeURIComponent(glosa));
+    detalleActual = d;
+    $("d-titulo").textContent = d.glosa;
+    $("d-glosa").value = d.glosa;
+    $("d-espanol").value = d.espanol || "";
+    $("d-categoria").value = d.categoria || "";
+    $("d-notas").value = d.notas || "";
+    $("s-detalle").textContent = "";
+    pintarVideos(d);
+    const caja = $("detalle-sena");
+    caja.hidden = false;
+    caja.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) {
+    estado("s-anotar", "No se pudo abrir la palabra: " + e.message, "aviso");
+  }
+}
+
+function pintarVideos(d) {
+  const tabla = $("t-videos");
+  tabla.replaceChildren();
+  const cab = tabla.insertRow();
+  ["video", "fecha", "lectura", ""].forEach(t => {
+    const th = document.createElement("th");
+    th.textContent = t;
+    cab.appendChild(th);
+  });
+  d.videos.forEach(v => {
+    const fila = tabla.insertRow();
+    [v.id, v.fecha || "—", v.correcto || "—"].forEach(t => {
+      fila.insertCell().textContent = t;
+    });
+    const celda = fila.insertCell();
+    const borrar = document.createElement("button");
+    borrar.className = "chip";
+    borrar.textContent = "borrar";
+    borrar.onclick = async evento => {
+      evento.stopPropagation();
+      if (!confirm("¿Borrar el video " + v.id + " de «" + d.glosa + "»?\n" +
+                   "También se quita su plantilla del traductor en vivo.")) return;
+      borrar.disabled = true;
+      try {
+        await pedir("/video-borrar?" + new URLSearchParams({
+          id: d.glosa, video: v.id }), { method: "POST" });
+        await refrescarDetalle("Video " + v.id + " borrado.");
+      } catch (e) {
+        borrar.disabled = false;
+        $("s-detalle").textContent = "No se pudo borrar: " + e.message;
+      }
+    };
+    celda.appendChild(borrar);
+  });
+  if (!d.videos.length) {
+    const fila = tabla.insertRow();
+    const celda = fila.insertCell();
+    celda.colSpan = 4;
+    celda.textContent = "Esta palabra todavía no tiene videos.";
+  }
+}
+
+async function refrescarDetalle(mensaje) {
+  if (!detalleActual) return;
+  const d = await pedir("/sena-detalle?id=" +
+                        encodeURIComponent(detalleActual.glosa));
+  detalleActual = d;
+  pintarVideos(d);
+  $("s-detalle").textContent = mensaje || "";
+  cargarCorpus();
+  cargarVocabulario();
+  cargarPlantillas();
+}
+
+$("b-guardar-sena").onclick = async () => {
+  if (!detalleActual) return;
+  $("b-guardar-sena").disabled = true;
+  try {
+    const d = await pedir("/sena-editar?" + new URLSearchParams({
+      id: detalleActual.glosa, glosa: $("d-glosa").value,
+      espanol: $("d-espanol").value, categoria: $("d-categoria").value,
+      notas: $("d-notas").value }), { method: "POST" });
+    const aviso = d.antes !== d.glosa
+      ? "Guardado. Ahora se llama «" + d.glosa + "»." : "Cambios guardados.";
+    detalleActual.glosa = d.glosa;
+    await refrescarDetalle(aviso);
+    $("d-titulo").textContent = detalleActual.glosa;
+    $("d-glosa").value = detalleActual.glosa;
+    $("d-espanol").value = detalleActual.espanol || "";
+    $("d-categoria").value = detalleActual.categoria || "";
+    $("d-notas").value = detalleActual.notas || "";
+  } catch (e) {
+    $("s-detalle").textContent = "No se pudo guardar: " + e.message;
+  } finally {
+    $("b-guardar-sena").disabled = false;
+  }
+};
+
+$("b-borrar-sena").onclick = async () => {
+  if (!detalleActual) return;
+  const glosa = detalleActual.glosa;
+  const videos = detalleActual.videos.length;
+  if (!confirm("¿Borrar «" + glosa + "» con " + videos +
+               " video(s) y su reconocimiento en vivo?\nNo se puede deshacer.")) return;
+  $("b-borrar-sena").disabled = true;
+  try {
+    await pedir("/sena-borrar?id=" + encodeURIComponent(glosa),
+                { method: "POST" });
+    detalleActual = null;
+    $("detalle-sena").hidden = true;
+    estado("s-anotar", "Se borró «" + glosa + "» del corpus.");
+    cargarCorpus();
+    cargarVocabulario();
+    cargarPlantillas();
+  } catch (e) {
+    $("s-detalle").textContent = "No se pudo borrar: " + e.message;
+  } finally {
+    $("b-borrar-sena").disabled = false;
+  }
+};
 
 let grabadoAnotar = null;
 let urlVista = null;

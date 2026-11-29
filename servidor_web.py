@@ -179,6 +179,14 @@ class Manejador(BaseHTTPRequestHandler):
         if partes.path == "/corpus":
             self.responder_json({"senas": corpus.listado()})
             return
+        if partes.path == "/sena-detalle":
+            ficha = corpus.detalle(parse_qs(partes.query).get("id", [""])[0])
+            if ficha is None:
+                self.responder_json({"error": "esa palabra no esta en el corpus"},
+                                    404)
+                return
+            self.responder_json(ficha)
+            return
         if partes.path == "/cm":
             self.responder_json({"configuraciones": almacen_cm.listar(),
                                  "base": 114})
@@ -257,6 +265,12 @@ class Manejador(BaseHTTPRequestHandler):
                 self.anotar(parse_qs(partes.query))
             elif partes.path == "/glosa":
                 self.crear_glosa(parse_qs(partes.query))
+            elif partes.path == "/sena-editar":
+                self.editar_sena(parse_qs(partes.query))
+            elif partes.path == "/sena-borrar":
+                self.borrar_sena(parse_qs(partes.query))
+            elif partes.path == "/video-borrar":
+                self.borrar_video(parse_qs(partes.query))
             elif partes.path == "/cm":
                 self.crear_cm(parse_qs(partes.query))
             elif partes.path == "/cm-borrar":
@@ -352,6 +366,38 @@ class Manejador(BaseHTTPRequestHandler):
                 notas=parametros.get("notas", [""])[0])
         self.responder_json({"glosa": sena["glosa"], "estado": sena["estado"],
                              "espanol": sena["espanol"], "nuevo": nuevo})
+
+    def editar_sena(self, parametros):
+        with OCUPADO:
+            vieja, nueva, espanol = corpus.editar_sena(
+                parametros.get("id", [""])[0],
+                nueva_glosa=parametros.get("glosa", [""])[0],
+                espanol=parametros.get("espanol", [None])[0],
+                categoria=parametros.get("categoria", [None])[0],
+                notas=parametros.get("notas", [None])[0])
+            plantillas = (reconocedor_senas.renombrar_glosa(vieja, nueva, espanol)
+                          if nueva != vieja else 0)
+        self.responder_json({"glosa": nueva, "antes": vieja,
+                             "plantillas": plantillas})
+
+    def borrar_sena(self, parametros):
+        with OCUPADO:
+            sena = corpus.borrar_sena(parametros.get("id", [""])[0])
+            ids = [v.get("id", "") for v in sena["videos"]]
+            plantillas = reconocedor_senas.borrar_plantillas(ids) if ids else 0
+        for video in sena["videos"]:
+            corpus.borrar_archivo_video(video.get("archivo", ""))
+        self.responder_json({"glosa": sena["glosa"], "videos": len(sena["videos"]),
+                             "plantillas": plantillas})
+
+    def borrar_video(self, parametros):
+        with OCUPADO:
+            video = corpus.borrar_video(parametros.get("id", [""])[0],
+                                        parametros.get("video", [""])[0])
+            plantillas = reconocedor_senas.borrar_plantillas([video.get("id", "")])
+        corpus.borrar_archivo_video(video.get("archivo", ""))
+        self.responder_json({"borrado": True, "id": video.get("id"),
+                             "plantillas": plantillas})
 
     def crear_cm(self, parametros):
         with OCUPADO:

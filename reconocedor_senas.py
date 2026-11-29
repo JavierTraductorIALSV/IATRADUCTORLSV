@@ -302,6 +302,44 @@ def guardar(ident, glosa, espanol, registros):
     return sum(len(filas) for filas in plantillas)
 
 
+def borrar_plantillas(ids):
+    """Quita las plantillas de esos videos anotados, con sus tramos id#n."""
+    datos = _leer_crudo()
+    plantillas = datos.get("plantillas", [])
+    fuera = set()
+    for ident in ids:
+        ident = str(ident or "")
+        if not ident:
+            continue
+        fuera.add(ident)
+        fuera.update(t.get("id", "") for t in plantillas
+                     if str(t.get("id", "")).startswith(ident + "#"))
+    quedan = [t for t in plantillas if t.get("id", "") not in fuera]
+    if len(quedan) == len(plantillas):
+        return 0
+    datos["plantillas"] = quedan
+    _guardar_crudo(datos)
+    _CACHE["mtime"] = None
+    return len(plantillas) - len(quedan)
+
+
+def renombrar_glosa(vieja, nueva, espanol=None):
+    """Sigue a la palabra cuando se edita su glosa en el corpus."""
+    datos = _leer_crudo()
+    cambiadas = 0
+    for t in datos.get("plantillas", []):
+        if t.get("glosa") != vieja:
+            continue
+        t["glosa"] = nueva
+        if espanol is not None:
+            t["espanol"] = espanol
+        cambiadas += 1
+    if cambiadas:
+        _guardar_crudo(datos)
+        _CACHE["mtime"] = None
+    return cambiadas
+
+
 def _intercambiar(filas):
     otra = filas.copy()
     otra[:, :MANO] = filas[:, MANO:MANO * 2]
