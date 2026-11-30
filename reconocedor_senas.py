@@ -30,6 +30,10 @@ CUADROS_MAX = 48   # el DTW se hace sobre una secuencia remuestreada
 UMBRAL = 0.09      # distancia maxima para dar una sena por reconocida
 MARGEN = 1.50      # la mejor debe ser al menos 50 % mejor que la segunda
 PENAL_ESPERA = 0.30
+# una camara inclinada gira toda la escena; con copias giradas de la plantilla
+# el DTW encuentra la misma sena sin que el usuario tenga que enderezar el
+# telefono.  +-20 grados cubre hasta +-30 de inclinacion real.
+GIROS_PLANTILLA = (-20, 0, 20)
 
 _CACHE = {"mtime": None, "plantillas": []}
 
@@ -226,9 +230,11 @@ def cargar():
         filas = np.array(t.get("filas") or [], dtype=np.float32)
         if filas.ndim != 2 or filas.shape[1] != MANO * 2 + 1 or len(filas) < 4:
             continue
-        plantillas.append({"id": t.get("id", ""), "glosa": t["glosa"],
-                           "espanol": t.get("espanol", ""),
-                           "filas": _sin_huecos(_recortar(filas))})
+        filas = _sin_huecos(_recortar(filas))
+        for grados in GIROS_PLANTILLA:
+            plantillas.append({"id": t.get("id", ""), "glosa": t["glosa"],
+                               "espanol": t.get("espanol", ""),
+                               "filas": _girar(filas, grados)})
     _CACHE.update(mtime=mtime, plantillas=plantillas)
     return plantillas
 
@@ -338,6 +344,25 @@ def renombrar_glosa(vieja, nueva, espanol=None):
         _guardar_crudo(datos)
         _CACHE["mtime"] = None
     return cambiadas
+
+
+def _girar(filas, grados):
+    """Gira la sena en el plano de la imagen, como una camara inclinada.
+
+    Cada mano va referida a su muneca y el desplazamiento al primer cuadro,
+    asi que girar esos dos bloques equivale a girar la escena entera.
+    """
+    if not grados:
+        return filas
+    angulo = np.deg2rad(grados)
+    giro = np.array([[np.cos(angulo), -np.sin(angulo)],
+                     [np.sin(angulo), np.cos(angulo)]], dtype=np.float32)
+    otra = filas.copy()
+    for k in (0, MANO):
+        forma = otra[:, k:k + 42].reshape(len(otra), 21, 2)
+        otra[:, k:k + 42] = (forma @ giro.T).reshape(len(otra), 42)
+        otra[:, k + 42:k + 44] = otra[:, k + 42:k + 44] @ giro.T
+    return otra
 
 
 def _intercambiar(filas):
